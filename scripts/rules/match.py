@@ -32,17 +32,20 @@ def load_bed(path):
     """Return list of (chrom, start, end, name, color)."""
     out = []
     _open = gzip.open if path.endswith(".gz") else open
-    with _open(path, "rt") as f:
-        for line in f:
-            if not line.strip() or line.startswith(("#", "track", "browser")):
-                continue
-            p = line.rstrip("\n").split("\t")
-            if len(p) < 3:
-                continue
-            chrom, s, e = p[0], int(p[1]), int(p[2])
-            name = p[3] if len(p) > 3 else "."
-            color = p[8] if len(p) >= 9 else "0,0,0"
-            out.append((chrom, s, e, name, color))
+    try:
+        with _open(path, "rt") as f:
+            for line in f:
+                if not line.strip() or line.startswith(("#", "track", "browser")):
+                    continue
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 3:
+                    continue
+                chrom, s, e = p[0], int(p[1]), int(p[2])
+                name = p[3] if len(p) > 3 else "."
+                color = p[8] if len(p) >= 9 else "0,0,0"
+                out.append((chrom, s, e, name, color))
+    except (EOFError, OSError) as ex:
+        raise type(ex)(f"Failed to read {path}: {ex}") from ex
     return out
 
 
