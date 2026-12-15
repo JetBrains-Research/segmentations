@@ -111,9 +111,9 @@ done
 #KMeans states processing
 for E in $(cat names.txt); do echo "===================="; echo $E;
 for PC in homer macs2 omni; do echo "~~~~~~~~~~~~~~~~~~~~"; echo $PC;
- MARKS="H3K4me3,H3K4me1,H3K36me3,H3K9me3,H3K27me3,H3K27ac"
+ MARKS="H3K4me3,H3K4me1,H3K36me3,H3K9me3,H3K27me3"
  PEAKS=()
- for M in H3K4me3 H3K4me1 H3K36me3 H3K9me3 H3K27me3 H3K27ac; do
+ for M in H3K4me3 H3K4me1 H3K36me3 H3K9me3 H3K27me3; do
   if [[ $PC == "omni" ]]; then
     P=$(ls $E/$PC/*${M}*.peak 2>/dev/null | tr '\n' ',' | sed 's/,$//')
   elif [[ $PC == "homer" ]]; then
@@ -139,7 +139,7 @@ TAB=$'\t';
 for E in $(cat names.txt); do echo $E; 
  t=$(mktemp -d); rm $t/cell_mark_table.txt || true;
  gunzip -c $E/$E-Input.tagAlign.gz > $t/Input.bed;
- for m in H3K4me3 H3K27ac H3K4me1 H3K9me3 H3K27me3 H3K36me3; do echo $m; 
+ for m in H3K4me3 H3K4me1 H3K9me3 H3K27me3 H3K36me3; do echo $m;
   gunzip -c $E/$E-$m.tagAlign.gz > $t/$m.bed;
   echo "$E$TAB$m$TAB$m.bed${TAB}Input.bed" >> $t/cell_mark_table.txt; 
  done 
@@ -178,11 +178,11 @@ done
 
 # Joint KMeans states processing
 for PC in homer macs2 omni; do echo "~~~~~~~~~~~~~~~~~~~~"; echo $PC;
-  MARKS="H3K4me3,H3K4me1,H3K36me3,H3K9me3,H3K27me3,H3K27ac"
+  MARKS="H3K4me3,H3K4me1,H3K36me3,H3K9me3,H3K27me3"
  CELLS=$(cat names.txt | tr '\n' ',' | sed 's/,$//')
  ALL_PEAKS=()
  for E in $(cat names.txt); do
-  for M in H3K4me3 H3K4me1 H3K36me3 H3K9me3 H3K27me3 H3K27ac; do
+  for M in H3K4me3 H3K4me1 H3K36me3 H3K9me3 H3K27me3; do
    if [[ $PC == "omni" ]]; then
      P=$(ls $E/$PC/*${M}*.peak 2>/dev/null | tr '\n' ',' | sed 's/,$//')
    elif [[ $PC == "homer" ]]; then
