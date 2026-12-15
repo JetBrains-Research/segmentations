@@ -11,6 +11,8 @@ mkdir -p $DIR
 CHROMSIZES=$DIR/hg38.chrom.sizes;
 CHROMHMM_BIN=200;
 PEAKS_BIN=100;
+# Number of available CPUs (Linux: nproc, macOS: sysctl)
+NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu);
 
 # 1. Joint KMeans replicates states processing
 for ds in mcf7 gm12878 k562 cd14_monocyte hela_s3; do
@@ -76,7 +78,7 @@ for ds in mcf7 gm12878 k562 cd14_monocyte hela_s3; do
   --rep1 rep1/chromhmm_default --rep2 rep2/chromhmm_default --outdir $JOINT_BINARIZED;
  # A single model over both replicates, LearnModel segments each replicate as a cell
  # in the shared state space and writes rep1/rep2 _15_segments.bed and _dense.bed.
- java -mx4000M -jar $DIR/ChromHMM/ChromHMM.jar LearnModel -p 8 -b $CHROMHMM_BIN $JOINT_BINARIZED joint_chromhmm 15 hg38;
+ java -mx4000M -jar $DIR/ChromHMM/ChromHMM.jar LearnModel -p "$NCPU" -b $CHROMHMM_BIN $JOINT_BINARIZED joint_chromhmm 15 hg38;
  rm -rf $JOINT_BINARIZED;
 done
 

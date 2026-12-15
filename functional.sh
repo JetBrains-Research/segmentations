@@ -27,6 +27,8 @@ GENOME=hg38
 STATES=15
 CHROMHMM_BIN=200
 PEAKS_BIN=100
+# Number of available CPUs (Linux: nproc, macOS: sysctl)
+NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 MARKS_LIST="H3K4me3,H3K27ac,H3K4me1,H3K36me3,H3K9me3,H3K27me3"
 MARKS_ARR=(H3K4me3 H3K27ac H3K4me1 H3K36me3 H3K9me3 H3K27me3)
 
@@ -173,7 +175,7 @@ do
     python "$ROOT/scripts/joint_chromhmm.py" sweep \
       --inputs "${P_BINS[@]}" --labels "${VALID_PVALUES[@]}" --outdir "$JOINT_BIN_DIR"
 
-    java -mx4000M -jar "$CHROMHMM_JAR" LearnModel -noautoopen -p 8 -b "$CHROMHMM_BIN" \
+    java -mx4000M -jar "$CHROMHMM_JAR" LearnModel -noautoopen -p "$NCPU" -b "$CHROMHMM_BIN" \
       "$JOINT_BIN_DIR" "$JOINT_MODEL_DIR" "$STATES" "$GENOME"
 
     for p in "${VALID_PVALUES[@]}"

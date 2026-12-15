@@ -14,6 +14,8 @@ CHROMSIZES=hg19.chrom.sizes;
 CHROMHMM_BIN=200;
 PEAKS_BIN=100;
 
+# Number of available CPUs (Linux: nproc, macOS: sysctl)
+NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu);
 
 # Prepare file names.txt - is a list with names from E001 to E120
 
@@ -78,7 +80,7 @@ for E in $(cat names.txt); do echo $E; mkdir -p $E/omni;
  for m in H3K4me1 H3K4me3 H3K9me3 H3K27ac H3K27me3 H3K36me3; do
   echo $m;
    java --add-modules=jdk.incubator.vector  -Xmx8G  -jar /home/oshpynov/omnipeak-1.6.6883.jar \
-    analyze -t $E-$m.tagAlign.gz -c $E-Input.tagAlign.gz --cs hg19.chrom.sizes --peak $E/omni/$E-$m.peak –-bigwig;
+    analyze -t $E-$m.tagAlign.gz -c $E-Input.tagAlign.gz --cs hg19.chrom.sizes --peak $E/omni/$E-$m.peak --threads $NCPU –-bigwig;
  done
 done
 
@@ -145,7 +147,7 @@ for E in $(cat names.txt); do echo $E;
  done 
  mkdir -p $E/chromhmm_binary;
  java -mx4000M -jar ChromHMM/ChromHMM.jar BinarizeBed -b $CHROMHMM_BIN hg19.chrom.sizes $t $t/cell_mark_table.txt $E/chromhmm_binary;
- java -mx4000M -jar ChromHMM/ChromHMM.jar LearnModel -b $CHROMHMM_BIN $E/chromhmm_binary $E/${E}_chromhmm 15 hg19; 
+ java -mx4000M -jar ChromHMM/ChromHMM.jar LearnModel -p $NCPU -b $CHROMHMM_BIN $E/chromhmm_binary $E/${E}_chromhmm 15 hg19; 
 done
 
 # Peaks from binarized files for ChromHMM

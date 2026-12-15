@@ -14,6 +14,8 @@ GENOME=hg38
 STATES=15
 CHROMHMM_BIN=200
 PEAKS_BIN=100
+# Number of available CPUs (Linux: nproc, macOS: sysctl)
+NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 # Marks list for the ENCODE datasets
 MARKS="H3K4me3,H3K27ac,H3K4me1,H3K36me3,H3K9me3,H3K27me3"
 REPS="rep1,rep2"
@@ -95,7 +97,7 @@ do
  python "$ROOT/scripts/joint_chromhmm.py" concat \
  --rep1 rep1/chromhmm_default --rep2 rep2/chromhmm_default --outdir "$JOINT_BINARIZED"
  java -mx4000M -jar "$CHROMHMM_JAR" LearnModel \
- -p 8 -b "$CHROMHMM_BIN" "$JOINT_BINARIZED" joint_chromhmm "$STATES" "$GENOME"
+ -p "$NCPU" -b "$CHROMHMM_BIN" "$JOINT_BINARIZED" joint_chromhmm "$STATES" "$GENOME"
  rm -rf "$JOINT_BINARIZED"
 done
 
@@ -136,7 +138,7 @@ do
   done
 
   java -mx4000M -jar "$CHROMHMM_JAR" BinarizeBed -peaks -b "$PEAKS_BIN" "$CS" "$PC" "$TABLE" "$TMP_DIR/binary"
-  java -mx4000M -jar "$CHROMHMM_JAR" LearnModel -p 8 -b "$PEAKS_BIN" "$TMP_DIR/binary" "$TMP_DIR/model" "$STATES" "$GENOME"
+  java -mx4000M -jar "$CHROMHMM_JAR" LearnModel -p "$NCPU" -b "$PEAKS_BIN" "$TMP_DIR/binary" "$TMP_DIR/model" "$STATES" "$GENOME"
 
   cp "$TMP_DIR/model/${CELL}_${STATES}_dense.bed" "$PC/${PC}_chromhmm_states.bed" 2>/dev/null || \
   cp "$TMP_DIR/model/${STATES}_dense.bed" "$PC/${PC}_chromhmm_states.bed"
