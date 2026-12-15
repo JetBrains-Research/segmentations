@@ -227,3 +227,75 @@ def test_notebooks_contain_state_switch():
             assert "plot_state_switch_datasets" in all_sources, f"Missing plot_state_switch_datasets in {nb_name}"
         else:
             assert "plot_state_switch_heatmap" in all_sources, f"Missing plot_state_switch_heatmap in {nb_name}"
+
+
+def _synthetic_state_switch_pairs(seed=0):
+    """Pair tables of two methods over 4 conditions with 2 replicates each."""
+    rng = np.random.default_rng(seed)
+    fams = ["Promoter", "Enhancer", "Quiescent"]
+    groups = {f"c{i}/r{r}": f"c{i}" for i in range(4) for r in (1, 2)}
+    tabs, matrices = [], {}
+    for method in (utils.CHROMHMM_DEFAULT, utils.KMEANS_OMNI):
+        w, b = {}, {}
+        for i in range(4):
+            C = pd.DataFrame(rng.integers(1, 100, (3, 3)), index=fams, columns=fams)
+            w[(f"c{i}/r1", f"c{i}/r2")] = analyze.symmetrize_state_overlap_matrix(C)
+            for j in range(i + 1, 4):
+                C = pd.DataFrame(rng.integers(1, 100, (3, 3)), index=fams, columns=fams)
+                b[(f"c{i}/r1", f"c{j}/r1")] = analyze.symmetrize_state_overlap_matrix(C)
+        tabs.append(analyze.state_switch_pair_table(method, w, b, sample_groups=groups))
+        matrices[method] = (w, b)
+    _synthetic_state_switch_pairs.matrices = matrices
+    return tabs, groups, fams
+
+
+def test_state_retention_full_estimate_matches_balanced_aggregation():
+    tabs, groups, fams = _synthetic_state_switch_pairs()
+    pairs = pd.concat(tabs, ignore_index=True)
+    rs = analyze.state_retention_resampling(pairs, n_boot=50, seed=1, families=fams)
+    for tab in tabs:
+        method = tab["Method"].iloc[0]
+        w, b = _synthetic_state_switch_pairs.matrices[method]
+        pw = analyze.compute_state_switch_probabilities(
+            analyze.aggregate_state_switch_matrices(w, mode="balanced", sample_groups=groups))
+        pb = analyze.compute_state_switch_probabilities(
+            analyze.aggregate_state_switch_matrices(b, mode="balanced", sample_groups=groups))
+        full = rs[(rs["Method"] == method) & (rs["Replicate"] == -1)].set_index("Family")
+        for f in fams:
+            assert full.loc[f, "Within"] == pytest.approx(pw.loc[f, f])
+            assert full.loc[f, "Between"] == pytest.approx(pb.loc[f, f])
+
+
+def test_state_retention_resamples_are_paired_and_bounded():
+    tabs, _, fams = _synthetic_state_switch_pairs()
+    pairs = pd.concat(tabs, ignore_index=True)
+    # The same draws for every method: identical tables give identical replicates
+    twin = tabs[0].assign(Method="twin")
+    rs = analyze.state_retention_resampling(pd.concat([tabs[0], twin]), n_boot=30, seed=2, families=fams)
+    a = rs[rs["Method"] == utils.CHROMHMM_DEFAULT].reset_index(drop=True)
+    b = rs[rs["Method"] == "twin"].reset_index(drop=True)
+    np.testing.assert_allclose(a[["Within", "Between"]], b[["Within", "Between"]])
+
+    for scheme in ("bootstrap", "jackknife"):
+        rs = analyze.state_retention_resampling(pairs, scheme=scheme, n_boot=200, seed=3, families=fams)
+        s = analyze.summarize_state_retention(rs, scheme=scheme)
+        for stat in ("Within", "Between"):
+            assert (s[f"{stat}_lo"] >= 0).all() and (s[f"{stat}_hi"] <= 1).all()
+            assert (s[f"{stat}_lo"] <= s[stat] + 1e-12).all() or scheme == "bootstrap"
+
+    counts = analyze.state_switch_condition_counts(pairs)
+    assert counts.loc[utils.KMEANS_OMNI, ("Conditions", "within")] == 4
+    assert counts.loc[utils.KMEANS_OMNI, ("Pairs", "between")] == 6
+
+
+def test_plot_state_retention_scatter(tmp_path):
+    tabs, _, fams = _synthetic_state_switch_pairs()
+    pairs = pd.concat(tabs, ignore_index=True)
+    s = analyze.summarize_state_retention(
+        analyze.state_retention_resampling(pairs, n_boot=50, families=fams))
+    agg = analyze.aggregate_state_retention_summaries({"a": s, "b": s})
+    assert (agg["Datasets"] == 2).all()
+    np.testing.assert_allclose(agg["Within_se"], s["Within_se"] / np.sqrt(2))
+    for name, summary in (("ds", s), ("agg", agg)):
+        summary_plots.plot_state_retention_scatter(summary, path=str(tmp_path / f"scatter_{name}.pdf"))
+        assert (tmp_path / f"scatter_{name}.pdf").exists()

@@ -426,6 +426,39 @@ def test_plot_replicates_vs_cross_sample_dumbbell(tmp_path):
     assert os.path.exists(outpath_alias)
 
 
+def test_plot_replicates_vs_cross_sample_crosshair(tmp_path):
+    import numpy as np
+    import pandas as pd
+    rows = []
+    for ds, n_rep, n_cross in [("encode", 3, 20), ("sagaconf", 5, 10)]:
+        for m in ["chromhmm_default", "joint_chromhmm"]:
+            rows += [{"Dataset": ds, "Method": m, "Comparison": "replicates",
+                      "Metric": "Kappa", "Value": v} for v in np.linspace(0.5, 0.8, n_rep)]
+            rows += [{"Dataset": ds, "Method": m, "Comparison": "cross_sample",
+                      "Metric": "Kappa", "Value": v} for v in np.linspace(0.1, 0.5, n_cross)]
+    # Other metrics and comparisons are ignored
+    rows.append({"Dataset": "encode", "Method": "chromhmm_default", "Comparison": "replicates",
+                 "Metric": "AMI", "Value": 0.0})
+    df_comparisons = pd.DataFrame(rows)
+
+    spread = summary_plots.replicates_vs_cross_sample_spread(df_comparisons, metric="Kappa")
+    assert len(spread) == 4
+    r = spread[(spread["Dataset"] == "encode") & (spread["Method"] == "chromhmm_default")].iloc[0]
+    assert r["Replicates_n"] == 3 and r["Cross_n"] == 20
+    assert np.isclose(r["Replicates"], 0.65)
+    assert np.isclose(r["Replicates_lo"], np.quantile(np.linspace(0.5, 0.8, 3), 0.025))
+    assert np.isclose(r["Cross_hi"], np.quantile(np.linspace(0.1, 0.5, 20), 0.975))
+    assert r["Replicates_lo"] < r["Replicates"] < r["Replicates_hi"]
+
+    outpath = str(tmp_path / "agreement_replicates_vs_cross_sample_kappa_crosshair.pdf")
+    fig, axes, _ = summary_plots.plot_replicates_vs_cross_sample_crosshair(
+        df_comparisons, metric="Kappa", path=outpath)
+    assert os.path.exists(outpath)
+    # Two dataset panels and the legend column
+    assert len(axes) == 3
+    assert [ax.get_title() for ax in axes[:2]] == ["ENCODE", "SAGAconf"]
+
+
 def test_plot_state_retention_dumbbell(tmp_path):
     import pandas as pd
     import numpy as np
@@ -495,10 +528,20 @@ def test_plot_state_retention_figures_summary_notebook(tmp_path):
             np.fill_diagonal(data_b, 0.35)
             state_switch["p_between"]["balanced"][ds][m] = pd.DataFrame(data_b, index=families, columns=families)
 
-    written = env["plot_state_retention_figures"](state_switch, str(tmp_path))
-    assert "state_retention_encode.pdf" in written
-    assert "state_retention_sagaconf.pdf" in written
-    assert "state_retention_epi1000.pdf" in written
+    written = env["plot_state_retention_dumbbells"](state_switch, str(tmp_path))
+    for ds in ["encode", "sagaconf", "epi1000"]:
+        assert f"state_retention_dumbbell_{ds}.pdf" in written
+        assert os.path.exists(tmp_path / f"state_retention_dumbbell_{ds}.pdf")
+
+    # Within vs between with paired intervals, from the resampled summaries
+    rows = []
+    for m in methods:
+        for f in families:
+            row = {"Method": m, "Family": f, "Scheme": "bootstrap"}
+            for stat, v in (("Within", 0.75), ("Between", 0.35)):
+                row.update({stat: v, f"{stat}_lo": v - 0.05, f"{stat}_hi": v + 0.05, f"{stat}_se": 0.02})
+            rows.append(row)
+    summary = pd.DataFrame(rows)
+    written = env["plot_state_retention_figures"]({"encode": summary}, {}, str(tmp_path))
+    assert written == ["state_retention_encode.pdf"]
     assert os.path.exists(tmp_path / "state_retention_encode.pdf")
-    assert os.path.exists(tmp_path / "state_retention_sagaconf.pdf")
-    assert os.path.exists(tmp_path / "state_retention_epi1000.pdf")

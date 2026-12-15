@@ -1664,6 +1664,245 @@ def compute_state_switch_enrichment(within_matrix, between_matrix, pseudocount=0
 
 
 # -----------------------------------------------------------------------------
+# State retention with paired uncertainty: within- vs between-condition
+# P(A|A), resampled over biological conditions
+# -----------------------------------------------------------------------------
+
+STATE_SWITCH_PAIR_COLUMNS = ["Method", "Kind", "Id1", "Id2", "Cond1", "Cond2",
+                             "From", "To", "Bp"]
+
+
+def state_switch_pair_table(method, w_matrices, b_matrices, sample_groups=None):
+    """Long table of the per-pair symmetrized family overlap matrices of a method.
+
+    One row per (pair, source family, destination family), with the biological
+    condition of both samples (*sample_groups*, a sample without a group is its
+    own condition, as in aggregate_state_switch_matrices()). It is what the
+    summary resamples the conditions over (state_retention_resampling()).
+    """
+    sample_groups = sample_groups or {}
+    rows = []
+    for kind, mats in (("within", w_matrices), ("between", b_matrices)):
+        for (id1, id2), S in mats.items():
+            S = pd.DataFrame(S)
+            long = S.stack().reset_index()
+            long.columns = ["From", "To", "Bp"]
+            long.insert(0, "Cond2", str(sample_groups.get(id2, id2)))
+            long.insert(0, "Cond1", str(sample_groups.get(id1, id1)))
+            long.insert(0, "Id2", str(id2))
+            long.insert(0, "Id1", str(id1))
+            long.insert(0, "Kind", kind)
+            long.insert(0, "Method", method)
+            rows.append(long)
+    if not rows:
+        return pd.DataFrame(columns=STATE_SWITCH_PAIR_COLUMNS)
+    return pd.concat(rows, ignore_index=True)[STATE_SWITCH_PAIR_COLUMNS]
+
+
+def condition_resampling_weights(conditions, scheme="bootstrap", n_boot=1000, seed=0):
+    """Multiplicity of every condition in every resample, (replicates x conditions).
+
+    "bootstrap" draws the conditions with replacement, *n_boot* times;
+    "jackknife" leaves one condition out at a time. Drawn once per dataset and
+    shared by all methods, so the methods are compared on the same resamples.
+    """
+    n = len(conditions)
+    if scheme == "bootstrap":
+        rng = np.random.default_rng(seed)
+        return rng.multinomial(n, np.full(n, 1.0 / n), size=n_boot).astype(float)
+    if scheme == "jackknife":
+        return 1.0 - np.eye(n)
+    raise ValueError(f"Unknown scheme: {scheme}, expected 'bootstrap' or 'jackknife'")
+
+
+def _retention_from_condition_means(key_means, key_weights):
+    """P(A|A) of the weighted mean over condition keys, (replicates x families).
+
+    *key_means* (keys x F x F) are the per condition key mean pair matrices,
+    *key_weights* (replicates x keys) their weights in each resample. With
+    unit weights this is the 'balanced' aggregation of
+    aggregate_state_switch_matrices() followed by
+    compute_state_switch_probabilities().
+    """
+    M = np.einsum("rk,kij->rij", key_weights, key_means)
+    diag = np.einsum("rii->ri", M)
+    rows = M.sum(axis=2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(rows > 0, diag / rows, np.nan)
+
+
+def state_retention_resampling(pairs, scheme="bootstrap", n_boot=1000, seed=0,
+                               families=None):
+    """Within- and between-condition state retention P(A|A) of every method,
+    on the full data and on every resample of the biological conditions.
+
+    *pairs* is the state_switch_pair_table() of one dataset (all methods).
+    A resample weighs each condition key (c1, c2) of the balanced aggregation
+    by the multiplicity of its conditions: k_c for a within key (c, c),
+    k_c1 * k_c2 for a between key. The within and the between retention of a
+    resample, and of every method, come from the same draw, so they and the
+    method differences are paired.
+
+    Returns a long DataFrame: Method, Family, Replicate (-1 = full data),
+    Within, Between.
+    """
+    if families is None:
+        families = [f for f in utils.STATE_FAMILY_ORDER if f != "Unknown"]
+    families = list(families)
+    pairs = pairs[pairs["From"].isin(families) & pairs["To"].isin(families)]
+    conditions = sorted(set(pairs["Cond1"]) | set(pairs["Cond2"]))
+    cidx = {c: i for i, c in enumerate(conditions)}
+    W = condition_resampling_weights(conditions, scheme=scheme, n_boot=n_boot, seed=seed)
+    W = np.vstack([np.ones(len(conditions)), W])     # row 0: the full data
+    replicate_ids = np.arange(-1, len(W) - 1)
+
+    out = []
+    for method, df_m in pairs.groupby("Method", sort=False):
+        retention = {}
+        for kind in ("within", "between"):
+            df_k = df_m[df_m["Kind"] == kind]
+            if df_k.empty:
+                break
+            lo = np.minimum(df_k["Cond1"].map(cidx), df_k["Cond2"].map(cidx))
+            hi = np.maximum(df_k["Cond1"].map(cidx), df_k["Cond2"].map(cidx))
+            df_k = df_k.assign(KeyA=lo.to_numpy(), KeyB=hi.to_numpy())
+            # Mean pair matrix of every condition key (c1, c2)
+            keys = df_k[["KeyA", "KeyB"]].drop_duplicates().sort_values(["KeyA", "KeyB"])
+            key_index = pd.MultiIndex.from_frame(keys)
+            n_pairs = (df_k.drop_duplicates(["KeyA", "KeyB", "Id1", "Id2"])
+                       .groupby(["KeyA", "KeyB"]).size().reindex(key_index))
+            sums = df_k.groupby(["KeyA", "KeyB", "From", "To"])["Bp"].sum()
+            full_index = pd.MultiIndex.from_tuples(
+                [(a, b, f, t) for a, b in key_index for f in families for t in families],
+                names=["KeyA", "KeyB", "From", "To"])
+            key_means = (sums.reindex(full_index, fill_value=0.0).to_numpy(dtype=float)
+                         .reshape(len(key_index), len(families), len(families)))
+            key_means /= n_pairs.to_numpy(dtype=float)[:, None, None]
+            a = keys["KeyA"].to_numpy()
+            b = keys["KeyB"].to_numpy()
+            key_weights = np.where(a == b, W[:, a], W[:, a] * W[:, b])
+            retention[kind] = _retention_from_condition_means(key_means, key_weights)
+        if len(retention) < 2:
+            continue
+        for i_f, f in enumerate(families):
+            out.append(pd.DataFrame({
+                "Method": method, "Family": f, "Replicate": replicate_ids,
+                "Within": retention["within"][:, i_f],
+                "Between": retention["between"][:, i_f],
+            }))
+    if not out:
+        return pd.DataFrame(columns=["Method", "Family", "Replicate", "Within", "Between"])
+    return pd.concat(out, ignore_index=True)
+
+
+def _logit(p):
+    p = np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def _expit(x):
+    return 1.0 / (1.0 + np.exp(-np.asarray(x, dtype=float)))
+
+
+def _interval(full, reps, scheme, level, probability=False):
+    """(estimate, lower, upper, se) of a statistic from its resamples.
+
+    Bootstrap: percentile interval, se = sd of the resamples. Jackknife:
+    estimate +- t(n-1) * se with the jackknife se; for a *probability* the
+    interval is taken on the logit scale and transformed back, so it stays
+    inside [0, 1] (the se stays on the probability scale).
+    """
+    from scipy import stats
+    reps = np.asarray(reps, dtype=float)
+    reps = reps[np.isfinite(reps)]
+    if not np.isfinite(full) or len(reps) < 2:
+        return full, np.nan, np.nan, np.nan
+    alpha = (1 - level) / 2
+    if scheme == "bootstrap":
+        lo, hi = np.percentile(reps, [100 * alpha, 100 * (1 - alpha)])
+        return full, lo, hi, reps.std(ddof=1)
+
+    def jack_se(values):
+        n = len(values)
+        return np.sqrt((n - 1) / n * np.sum((values - values.mean()) ** 2))
+
+    t = stats.t.ppf(1 - alpha, len(reps) - 1)
+    se = jack_se(reps)
+    if probability:
+        center, se_logit = _logit(full), jack_se(_logit(reps))
+        return full, float(_expit(center - t * se_logit)), float(_expit(center + t * se_logit)), se
+    return full, full - t * se, full + t * se, se
+
+
+def state_switch_condition_counts(pairs):
+    """Number of biological conditions and sample pairs behind the within and
+    the between retention of every method of a state_switch_pair_table()."""
+    rows = []
+    for (method, kind), g in pairs.groupby(["Method", "Kind"], sort=False):
+        ids = g[["Id1", "Id2", "Cond1", "Cond2"]].drop_duplicates()
+        rows.append({"Method": method, "Kind": kind,
+                     "Conditions": len(set(ids["Cond1"]) | set(ids["Cond2"])),
+                     "Pairs": len(ids)})
+    return (pd.DataFrame(rows)
+            .pivot(index="Method", columns="Kind", values=["Conditions", "Pairs"]))
+
+
+STATE_RETENTION_STATS = ["Within", "Between"]
+
+
+def summarize_state_retention(resampled, scheme="bootstrap", level=0.95):
+    """Estimates and intervals of the state retention of every method and family.
+
+    Per (Method, Family): Within = P_within(A|A), Between = P_between(A|A).
+    Every statistic gets {stat}, {stat}_lo, {stat}_hi, {stat}_se.
+    """
+    rows = []
+    for (method, family), g in resampled.groupby(["Method", "Family"], sort=False):
+        full = g[g["Replicate"] == -1].iloc[0]
+        reps = g[g["Replicate"] >= 0]
+        finite = np.isfinite(reps["Within"]) & np.isfinite(reps["Between"])
+        row = {"Method": method, "Family": family, "Scheme": scheme,
+               "Replicates": int(finite.sum())}
+        for stat in STATE_RETENTION_STATS:
+            est, lo, hi, se = _interval(full[stat], reps[stat], scheme, level,
+                                        probability=True)
+            row.update({stat: est, f"{stat}_lo": lo, f"{stat}_hi": hi, f"{stat}_se": se})
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def aggregate_state_retention_summaries(summaries, level=0.95):
+    """Mean of the per-dataset state retention summaries, with a normal interval.
+
+    The datasets are independent, so the se of the mean over the n datasets a
+    method and family reached is sqrt(sum se_d^2) / n; the interval is
+    mean +- z * se, clipped to [0, 1].
+    """
+    from scipy import stats
+    z = stats.norm.ppf(1 - (1 - level) / 2)
+    df = pd.concat([s.assign(Dataset=ds) for ds, s in summaries.items() if not s.empty],
+                   ignore_index=True)
+    rows = []
+    for (method, family), g in df.groupby(["Method", "Family"], sort=False):
+        row = {"Method": method, "Family": family, "Scheme": "aggregated",
+               "Datasets": len(g)}
+        for stat in STATE_RETENTION_STATS:
+            ok = g[np.isfinite(g[stat])]
+            if ok.empty:
+                row.update({stat: np.nan, f"{stat}_lo": np.nan,
+                            f"{stat}_hi": np.nan, f"{stat}_se": np.nan})
+                continue
+            est = ok[stat].mean()
+            se = np.sqrt(np.nansum(ok[f"{stat}_se"] ** 2)) / len(ok)
+            if not np.all(np.isfinite(ok[f"{stat}_se"])):
+                se = np.nan
+            lo, hi = max(est - z * se, 0.0), min(est + z * se, 1.0)
+            row.update({stat: est, f"{stat}_lo": lo, f"{stat}_hi": hi, f"{stat}_se": se})
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+# -----------------------------------------------------------------------------
 # Distance to TSS agreement curves (Layout 1: 4-Panel Grid by Method)
 # -----------------------------------------------------------------------------
 

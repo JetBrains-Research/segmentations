@@ -2415,6 +2415,159 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
 plot_replicates_vs_cross_sample_scatter = plot_replicates_vs_cross_sample_dumbbell
 
 
+AGREEMENT_SPREAD_LEVEL = 0.95
+
+
+def replicates_vs_cross_sample_spread(comparisons, metric="Kappa", methods=None,
+                                      level=AGREEMENT_SPREAD_LEVEL):
+    """Per (Dataset, Method) mean and central `level` range of the metric over
+    the replicate pairs and over the cross-sample pairs.
+
+    Columns Dataset, Method, then for X in (Replicates, Cross): X (mean),
+    X_lo, X_hi (the (1 - level) / 2 and (1 + level) / 2 percentiles of the
+    per-pair values) and X_n (pairs).
+    """
+    if methods is None:
+        methods = STATE_RETENTION_METHODS
+    sub = comparisons[
+        (comparisons["Metric"].astype(str).str.lower() == str(metric).lower())
+        & comparisons["Comparison"].isin(["replicates", "cross_sample"])
+        & comparisons["Method"].isin(methods)
+        & comparisons["Value"].notna()
+    ]
+    q_lo, q_hi = (1 - level) / 2, (1 + level) / 2
+    rows = []
+    for (ds, m), g in sub.groupby(["Dataset", "Method"], observed=True, sort=False):
+        row = {"Dataset": ds, "Method": m}
+        for comp, col in (("replicates", "Replicates"), ("cross_sample", "Cross")):
+            v = g.loc[g["Comparison"] == comp, "Value"].to_numpy(dtype=float)
+            if len(v):
+                row.update({col: v.mean(), f"{col}_lo": np.quantile(v, q_lo),
+                            f"{col}_hi": np.quantile(v, q_hi), f"{col}_n": len(v)})
+            else:
+                row.update({col: np.nan, f"{col}_lo": np.nan, f"{col}_hi": np.nan,
+                            f"{col}_n": 0})
+        rows.append(row)
+    columns = ["Dataset", "Method"] + [f"{c}{s}" for c in ("Replicates", "Cross")
+                                       for s in ("", "_lo", "_hi", "_n")]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=None,
+                                              methods=None, title=None, datasets=None,
+                                              level=AGREEMENT_SPREAD_LEVEL, note=None,
+                                              panel_size=3.2):
+    """Replicate (within-condition) vs cross-sample (between-condition)
+    agreement with crosshair spreads, in the layout of
+    plot_state_retention_scatter().
+
+    One panel per dataset on shared axes, the legend on the right; every
+    method is a point at the mean (replicate, cross-sample) agreement, the
+    crosshair spans the central `level` share of the per-pair values on each
+    axis (the spread of the agreement, not an interval of its mean). On the
+    diagonal samples of different conditions agree as well as replicates.
+    """
+    if methods is None:
+        methods = STATE_RETENTION_METHODS
+    if datasets is None:
+        datasets = {"encode": "ENCODE", "sagaconf": "SAGAconf", "epi1000": "1000 epigenomes"}
+    spread = replicates_vs_cross_sample_spread(comparisons, metric=metric,
+                                               methods=methods, level=level)
+    datasets = {ds: name for ds, name in datasets.items() if (spread["Dataset"] == ds).any()}
+    if not datasets:
+        print(f"  no replicate / cross-sample data for metric {metric}")
+        return None, None, spread
+    methods = [m for m in methods if (spread["Method"] == m).any()]
+
+    is_kappa = str(metric).lower() == "kappa"
+    metric_display_name = r"Cohen's $\kappa$" if is_kappa else str(metric)
+
+    # Shared square limits over every point and crosshair
+    vals = spread[[f"{c}{s}" for c in ("Replicates", "Cross")
+                   for s in ("", "_lo", "_hi")]].to_numpy(dtype=float).ravel()
+    vals = vals[np.isfinite(vals)]
+    if len(vals):
+        lo, hi = vals.min(), vals.max()
+        pad = max(0.04 * (hi - lo), 0.01)
+        lo, hi = max(lo - pad, -1.0 if lo < 0 else 0.0), min(hi + pad, 1.0)
+    else:
+        lo, hi = 0.0, 1.0
+
+    legend_width = 1.25
+    n_panels = len(datasets)
+    fig, axes = plt.subplots(
+        1, n_panels + 1,
+        figsize=(0.95 * panel_size * (n_panels + legend_width), panel_size + 0.75),
+        gridspec_kw={"width_ratios": [1] * n_panels + [legend_width]})
+    axes = np.atleast_1d(axes).ravel()
+
+    for ax, (ds, ds_name) in zip(axes, datasets.items()):
+        df_ds = spread[spread["Dataset"] == ds].set_index("Method")
+        for m in methods:
+            if m not in df_ds.index:
+                continue
+            r = df_ds.loc[m]
+            x, y = r["Replicates"], r["Cross"]
+            if not (np.isfinite(x) and np.isfinite(y)):
+                continue
+            xerr = [[max(x - r["Replicates_lo"], 0)], [max(r["Replicates_hi"] - x, 0)]]
+            yerr = [[max(y - r["Cross_lo"], 0)], [max(r["Cross_hi"] - y, 0)]]
+            c = method_color(m)
+            marker, face = _state_retention_marker(m)
+            ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
+                        elinewidth=1.2, capsize=0, alpha=0.9, zorder=3)
+            ax.scatter(x, y, marker=marker, s=42, facecolor=face, edgecolor=c,
+                       linewidth=1.4, zorder=4)
+        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=1.0, zorder=1)
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_title(ds_name, fontsize=AXIS_FONTSIZE, fontweight="bold")
+        ax.grid(True, linestyle="--", alpha=0.3)
+        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE - 1)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(5))
+        ax.yaxis.set_major_locator(plt.MaxNLocator(5))
+    for ax in axes[1:n_panels]:
+        ax.tick_params(axis="y", labelleft=False)
+
+    axes[0].set_ylabel(f"Cross-sample {metric_display_name}\n(between-condition)",
+                       fontsize=AXIS_FONTSIZE)
+    fig.supxlabel(f"Replicate {metric_display_name} (within-condition)",
+                  fontsize=AXIS_FONTSIZE, y=0.09)
+
+    leg_ax = axes[n_panels]
+    leg_ax.axis("off")
+    handles = _state_retention_method_handles(methods) + [
+        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=1.0,
+                      label="Cross-sample = replicates")]
+    leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
+                  title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
+
+    if note is None:
+        def span(col, ds):
+            n = spread.loc[spread["Dataset"] == ds, f"{col}_n"]
+            n = n[n > 0]
+            if n.empty:
+                return "0"
+            return f"{n.min()}" if n.min() == n.max() else f"{n.min()}-{n.max()}"
+        pct = f"{100 * level:g}%"
+        note = (f"Point = mean over the pairs; crosshair = central {pct} of the per-pair values "
+                f"({100 * (1 - level) / 2:g}-{100 * (1 + level) / 2:g} percentiles). "
+                "Pairs per model, replicates / cross-sample: "
+                + "; ".join(f"{name} {span('Replicates', ds)} / {span('Cross', ds)}"
+                            for ds, name in datasets.items()))
+    if title is None:
+        title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
+    fig.suptitle(title, **TITLE_STYLE)
+    fig.text(0.5, 0.005, note, ha="center", va="bottom",
+             fontsize=ANNOTATION_FONTSIZE, color="#555555")
+    fig.tight_layout(rect=(0, 0.1, 1, 0.94), w_pad=0.6)
+
+    if path:
+        save_fig(fig, path, tight=False, bar_width=False)
+    return fig, axes, spread
+
+
 def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
                                   path=None, title=None, figsize=(10.0, 5.2),
                                   methods=None, families=None,
@@ -2530,3 +2683,134 @@ def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
         save_fig(fig, path, tight=False, bar_width=False)
 
     return fig, ax
+
+
+STATE_RETENTION_METHODS = [
+    CHROMHMM_DEFAULT, JOINT_CHROMHMM,
+    KMEANS_HOMER, JOINT_KMEANS_HOMER,
+    KMEANS_MACS2, JOINT_KMEANS_MACS2,
+    KMEANS_OMNI, JOINT_KMEANS_OMNI,
+]
+
+STATE_RETENTION_INTERVAL_NOTES = {
+    "bootstrap": "95% percentile intervals, bootstrap over biological conditions; "
+                 "within and between from the same resamples",
+    "jackknife": "95% t intervals, leave-one-condition-out jackknife; "
+                 "within and between from the same resamples",
+    "aggregated": "Mean over datasets; 95% normal intervals from the per-dataset "
+                  "paired resampling standard errors",
+}
+
+
+def _state_retention_marker(method):
+    """(marker, facecolor) of a method: filled circle individual, open square joint."""
+    c = method_color(method)
+    return ("s", "white") if is_joint(method) else ("o", c)
+
+
+def _state_retention_method_handles(methods):
+    handles = []
+    for m in methods:
+        marker, face = _state_retention_marker(m)
+        handles.append(mlines.Line2D([], [], color=method_color(m), marker=marker,
+                                     markerfacecolor=face, markeredgecolor=method_color(m),
+                                     markeredgewidth=1.4, markersize=7, linewidth=1.0,
+                                     label=display_name(m)))
+    return handles
+
+
+def _state_retention_note(summary, note):
+    if note is not None:
+        return note
+    scheme = summary["Scheme"].iloc[0] if "Scheme" in summary.columns and len(summary) else None
+    return STATE_RETENTION_INTERVAL_NOTES.get(scheme, "")
+
+
+def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
+                                 families=None, note=None, panel_size=2.6):
+    """Within- vs between-condition state retention with paired 2D intervals.
+
+    One panel per state family, in a single row with the legend on the
+    right; every method is a point at
+    (P_within(A|A), P_between(A|A)) with crosshair intervals from
+    analyze.summarize_state_retention() (or its cross-dataset aggregate).
+    On the diagonal a state is kept between conditions as often as between
+    replicates (no condition specificity); the further below it, the more
+    condition specific the state is relative to its reproducibility, and the
+    further right, the more reproducible.
+    """
+    if methods is None:
+        methods = STATE_RETENTION_METHODS
+    methods = [m for m in methods if (summary["Method"] == m).any()]
+    if families is None:
+        families = [f for f in STATE_FAMILY_ORDER
+                    if f != "Unknown" and (summary["Family"] == f).any()]
+
+    # One row of square panels, the last column holds the legend
+    legend_width = 1.45
+    fig, axes = plt.subplots(
+        1, len(families) + 1,
+        figsize=(0.82 * panel_size * (len(families) + legend_width), panel_size + 0.55),
+        gridspec_kw={"width_ratios": [1] * len(families) + [legend_width]})
+    axes = np.atleast_1d(axes).ravel()
+
+    for ax, f in zip(axes, families):
+        df_f = summary[summary["Family"] == f].set_index("Method")
+        vals = []
+        for m in methods:
+            if m not in df_f.index:
+                continue
+            r = df_f.loc[m]
+            x, y = r["Within"], r["Between"]
+            if not (np.isfinite(x) and np.isfinite(y)):
+                continue
+            xerr = [[max(x - r["Within_lo"], 0)], [max(r["Within_hi"] - x, 0)]] \
+                if np.isfinite(r["Within_lo"]) else None
+            yerr = [[max(y - r["Between_lo"], 0)], [max(r["Between_hi"] - y, 0)]] \
+                if np.isfinite(r["Between_lo"]) else None
+            c = method_color(m)
+            marker, face = _state_retention_marker(m)
+            ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
+                        elinewidth=1.2, capsize=0, alpha=0.9, zorder=3)
+            ax.scatter(x, y, marker=marker, s=42, facecolor=face, edgecolor=c,
+                       linewidth=1.4, zorder=4)
+            vals += [x, y]
+            vals += [v for v in (r["Within_lo"], r["Within_hi"],
+                                 r["Between_lo"], r["Between_hi"]) if np.isfinite(v)]
+        if vals:
+            lo, hi = min(vals), max(vals)
+            pad = max(0.04 * (hi - lo), 0.01)
+            lo, hi = max(lo - pad, 0.0), min(hi + pad, 1.0)
+        else:
+            lo, hi = 0.0, 1.0
+        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=1.0, zorder=1)
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_title(f, fontsize=AXIS_FONTSIZE, fontweight="bold")
+        ax.grid(True, linestyle="--", alpha=0.3)
+        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE - 1)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(4))
+        ax.yaxis.set_major_locator(plt.MaxNLocator(4))
+
+    axes[0].set_ylabel(r"Between-condition $P(A\mid A)$", fontsize=AXIS_FONTSIZE)
+    fig.supxlabel(r"Within-condition $P(A\mid A)$", fontsize=AXIS_FONTSIZE, y=0.07)
+
+    leg_ax = axes[len(families)]
+    leg_ax.axis("off")
+    handles = _state_retention_method_handles(methods) + [
+        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=1.0,
+                      label="Between = within\n(no condition specificity)")]
+    leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
+                  title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
+
+    if title is None:
+        title = "Within- vs. between-condition chromatin state retention"
+    fig.suptitle(title, **TITLE_STYLE)
+    fig.text(0.5, 0.005, _state_retention_note(summary, note), ha="center", va="bottom",
+             fontsize=ANNOTATION_FONTSIZE, color="#555555")
+    fig.tight_layout(rect=(0, 0.1, 1, 0.94), w_pad=0.6)
+
+    if path:
+        save_fig(fig, path, tight=False, bar_width=False)
+    return fig, axes
