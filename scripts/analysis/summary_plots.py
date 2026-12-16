@@ -2269,8 +2269,83 @@ def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM de
     return fig, axes
 
 
+AGREEMENT_DATASET_SYMBOLS = {
+    "encode": ("o", "ENCODE"),
+    "sagaconf": ("s", "SAGAconf"),
+    "epi1000": ("^", "1000 epigenomes"),
+}
+
+
+def _agreement_dataset_symbols(dataset_symbols=None):
+    """{dataset: (marker, display name)}; plain names get the default marker."""
+    if dataset_symbols is None:
+        return dict(AGREEMENT_DATASET_SYMBOLS)
+    default_markers = {k: v[0] for k, v in AGREEMENT_DATASET_SYMBOLS.items()}
+    return {k: v if isinstance(v, tuple) and len(v) == 2 else (default_markers.get(k, "o"), str(v))
+            for k, v in dataset_symbols.items()}
+
+
+def _agreement_metric_display_name(metric):
+    return r"Cohen's $\kappa$" if str(metric).lower() == "kappa" else str(metric)
+
+
+def _setup_agreement_dumbbell_axes(ax, methods):
+    """Thin separator lines between the method columns and the x range."""
+    for i_m in range(1, len(methods)):
+        ax.axvline(i_m - 0.5, color="#cccccc", linewidth=0.6, zorder=0)
+    ax.set_xlim(-0.5, len(methods) - 0.5)
+
+
+def _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title,
+                               ylim=(0.0, 0.90), extra_comparison_handles=()):
+    """Method tick labels, y axis, the dataset and comparison legends on the
+    right, title and margins of the replicate vs cross-sample dumbbell plots."""
+    xs = np.arange(len(methods))
+    ax.set_xticks(xs)
+    ax.set_xticklabels([display_name(m) for m in methods], rotation=45, ha="right", fontsize=TICK_FONTSIZE)
+
+    metric_display_name = _agreement_metric_display_name(metric)
+    ax.set_ylabel(f"{metric_display_name} agreement index", fontsize=AXIS_FONTSIZE)
+    ax.set_ylim(*ylim)
+    ax.grid(True, axis="y", linestyle="--", alpha=0.3)
+    ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
+
+    # Legend 1: Datasets (symbols)
+    dataset_handles = [
+        mlines.Line2D([], [], color="none", marker=marker, markersize=8,
+                      markerfacecolor="#666666", markeredgecolor="black", markeredgewidth=0.8,
+                      label=label)
+        for ds, (marker, label) in dataset_symbols.items()
+    ]
+
+    # Legend 2: Agreement Comparison (solid vs open)
+    comparison_handles = [
+        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="black",
+                      linestyle="none", label="Replicates (within-condition)"),
+        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="white",
+                      markeredgewidth=1.8, linestyle="none", label="Cross-sample (between-condition)")
+    ] + list(extra_comparison_handles)
+
+    leg1 = ax.legend(handles=dataset_handles, title="Datasets", fontsize=LEGEND_FONTSIZE,
+                     title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 1.0),
+                     frameon=True, edgecolor="#cccccc")
+    ax.add_artist(leg1)
+
+    ax.legend(handles=comparison_handles, title="Comparison", fontsize=LEGEND_FONTSIZE,
+              title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 0.65),
+              frameon=True, edgecolor="#cccccc")
+
+    if title is None:
+        title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
+    ax.set_title(title, **TITLE_STYLE)
+
+    # Fixed margins in inches, so extra figure width goes to the plot area
+    fig_w = fig.get_size_inches()[0]
+    plt.subplots_adjust(top=0.90, bottom=0.25, left=0.68 / fig_w, right=1 - 2.38 / fig_w)
+
+
 def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=None, methods=None,
-                                             title=None, figsize=(8.5, 5.0),
+                                             title=None, figsize=(10.3, 5.0),
                                              dataset_symbols=None, **kwargs):
     """Connected paired point-range (dumbbell) plot of within-condition replicate agreement vs between-condition cross-sample agreement.
 
@@ -2292,36 +2367,16 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
     title : str, optional
         Title for the figure.
     figsize : tuple, optional
-        Figure size in inches. Defaults to (8.5, 5.0).
+        Figure size in inches. Defaults to (10.3, 5.0).
     dataset_symbols : dict, optional
         Mapping from dataset key to (marker, display_name).
     """
     if dataset_symbols is None:
         dataset_symbols = kwargs.get("dataset_markers", kwargs.get("dataset_names", None))
-
-    if dataset_symbols is None:
-        dataset_symbols = {
-            "encode": ("o", "ENCODE"),
-            "sagaconf": ("s", "SAGAconf"),
-            "epi1000": ("^", "1000 epigenomes")
-        }
-    else:
-        norm_symbols = {}
-        default_markers = {"encode": "o", "sagaconf": "s", "epi1000": "^"}
-        for k, v in dataset_symbols.items():
-            if isinstance(v, tuple) and len(v) == 2:
-                norm_symbols[k] = v
-            else:
-                norm_symbols[k] = (default_markers.get(k, "o"), str(v))
-        dataset_symbols = norm_symbols
+    dataset_symbols = _agreement_dataset_symbols(dataset_symbols)
 
     if methods is None:
-        methods = [
-            CHROMHMM_DEFAULT, JOINT_CHROMHMM,
-            KMEANS_HOMER, JOINT_KMEANS_HOMER,
-            KMEANS_MACS2, JOINT_KMEANS_MACS2,
-            KMEANS_OMNI, JOINT_KMEANS_OMNI
-        ]
+        methods = STATE_RETENTION_METHODS
 
     # Filter comparisons for the chosen metric and comparisons
     sub = comparisons[
@@ -2344,6 +2399,8 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
     width = 0.44
     offsets = np.linspace(-width / 2, width / 2, n_ds) if n_ds > 1 else [0.0]
 
+    _setup_agreement_dumbbell_axes(ax, methods)
+
     for i_m, m in enumerate(methods):
         c = method_color(m)
         for i_ds, ds in enumerate(ds_keys):
@@ -2364,46 +2421,7 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
                 elif pd.notna(y_repl):
                     ax.scatter(x, y_repl, marker=marker, s=65, facecolor=c, edgecolor="black", linewidth=0.8, zorder=4)
 
-    ax.set_xticks(xs)
-    ax.set_xticklabels([display_name(m) for m in methods], rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-
-    metric_sym = r"\kappa" if str(metric).lower() == "kappa" else metric
-    metric_display_name = r"Cohen's $\kappa$" if str(metric).lower() == "kappa" else str(metric)
-    ax.set_ylabel(f"{metric_display_name} agreement index", fontsize=AXIS_FONTSIZE)
-    ax.set_ylim(0.0, 0.90)
-    ax.grid(True, axis="y", linestyle="--", alpha=0.3)
-    ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
-
-    # Legend 1: Datasets (symbols)
-    dataset_handles = [
-        mlines.Line2D([], [], color="none", marker=marker, markersize=8,
-                      markerfacecolor="#666666", markeredgecolor="black", markeredgewidth=0.8,
-                      label=label)
-        for ds, (marker, label) in dataset_symbols.items()
-    ]
-
-    # Legend 2: Agreement Comparison (solid vs open)
-    comparison_handles = [
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="black",
-                      linestyle="none", label="Replicates (within-condition)"),
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="white",
-                      markeredgewidth=1.8, linestyle="none", label="Cross-sample (between-condition)")
-    ]
-
-    leg1 = ax.legend(handles=dataset_handles, title="Datasets", fontsize=LEGEND_FONTSIZE,
-                     title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 1.0),
-                     frameon=True, edgecolor="#cccccc")
-    ax.add_artist(leg1)
-
-    ax.legend(handles=comparison_handles, title="Comparison", fontsize=LEGEND_FONTSIZE,
-              title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 0.65),
-              frameon=True, edgecolor="#cccccc")
-
-    if title is None:
-        title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
-    ax.set_title(title, **TITLE_STYLE)
-
-    plt.subplots_adjust(top=0.90, bottom=0.25, left=0.08, right=0.72)
+    _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
@@ -2452,6 +2470,83 @@ def replicates_vs_cross_sample_spread(comparisons, metric="Kappa", methods=None,
                                        for s in ("", "_lo", "_hi", "_n")]
     return pd.DataFrame(rows, columns=columns)
 
+
+
+def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", path=None, methods=None,
+                                                 title=None, figsize=(10.3, 5.0), dataset_symbols=None,
+                                                 level=AGREEMENT_SPREAD_LEVEL):
+    """plot_replicates_vs_cross_sample_dumbbell() without the connecting stems:
+    for each method and dataset the replicate (filled) and cross-sample (open)
+    mean agreement sit side by side, each with an error bar over the central
+    `level` share of its per-pair values (replicates_vs_cross_sample_spread(),
+    the spread shown by plot_replicates_vs_cross_sample_crosshair()).
+    Returns (fig, ax, spread).
+    """
+    dataset_symbols = _agreement_dataset_symbols(dataset_symbols)
+    if methods is None:
+        methods = STATE_RETENTION_METHODS
+    spread = replicates_vs_cross_sample_spread(comparisons, metric=metric,
+                                               methods=methods, level=level)
+    if spread.empty:
+        print(f"  no comparison data for metric {metric}")
+        return None, None, spread
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    xs = np.arange(len(methods))
+    ds_keys = list(dataset_symbols.keys())
+    n_ds = len(ds_keys)
+    width = 0.56
+    offsets = np.linspace(-width / 2, width / 2, n_ds) if n_ds > 1 else np.array([0.0])
+    # Replicates and cross-sample of a dataset side by side, inside its slot
+    step = width / max(n_ds - 1, 1)
+    pair_dx = step * 0.22
+
+    _setup_agreement_dumbbell_axes(ax, methods)
+    # Light grey stripes under every other dataset slot to tell the datasets apart
+    for x_m in xs:
+        for i_ds in range(1, n_ds, 2):
+            x0 = x_m + offsets[i_ds]
+            ax.axvspan(x0 - step / 2, x0 + step / 2, color="lightgrey", alpha=0.3,
+                       linewidth=0, zorder=0)
+
+    idx = spread.set_index(["Dataset", "Method"])
+    for i_m, m in enumerate(methods):
+        c = method_color(m)
+        for i_ds, ds in enumerate(ds_keys):
+            if (ds, m) not in idx.index:
+                continue
+            r = idx.loc[(ds, m)]
+            marker = dataset_symbols[ds][0]
+            for col, dx, face, edge, lw in (("Replicates", -pair_dx, c, "black", 0.8),
+                                            ("Cross", pair_dx, "white", c, 1.6)):
+                y, lo, hi = r[col], r[f"{col}_lo"], r[f"{col}_hi"]
+                if not np.isfinite(y):
+                    continue
+                x = xs[i_m] + offsets[i_ds] + dx
+                if np.isfinite(lo) and np.isfinite(hi):
+                    ax.errorbar(x, y, yerr=[[max(y - lo, 0)], [max(hi - y, 0)]], fmt="none",
+                                ecolor=c, elinewidth=1.2, capsize=2.0, capthick=1.0,
+                                alpha=0.9, zorder=3)
+                ax.scatter(x, y, marker=marker, s=46, facecolor=face, edgecolor=edge,
+                           linewidth=lw, zorder=4)
+
+    # Room for the error bars; kappa per pair can drop below 0
+    vals = spread[[f"{c}{s}" for c in ("Replicates", "Cross") for s in ("", "_lo", "_hi")]]
+    vals = vals.to_numpy(dtype=float).ravel()
+    vals = vals[np.isfinite(vals)]
+    lo = min(0.0, vals.min() - 0.02) if len(vals) else 0.0
+    hi = min(max(0.90, vals.max() + 0.02), 1.0) if len(vals) else 0.90
+
+    pct = f"{100 * level:g}%"
+    interval_handle = mlines.Line2D([], [], color="black", linewidth=1.2, marker="_", markersize=6,
+                                    label=f"Central {pct} of pairs")
+    _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title,
+                               ylim=(lo, hi), extra_comparison_handles=[interval_handle])
+
+    if path:
+        save_fig(fig, path, tight=False, bar_width=False)
+    return fig, ax, spread
 
 def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=None,
                                               methods=None, title=None, datasets=None,
@@ -2568,52 +2663,22 @@ def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=
     return fig, axes, spread
 
 
-def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
-                                  path=None, title=None, figsize=(10.0, 5.2),
-                                  methods=None, families=None,
-                                  family_colors=None, family_markers=None,
-                                  **kwargs):
-    """Connected paired point-range (dumbbell) plot of within-condition state retention vs between-condition state retention.
+def plot_state_retention_dumbbell_var(summary, path=None, title=None, figsize=(14.4, 5.2),
+                                      methods=None, families=None,
+                                      family_colors=None, family_markers=None, note=None):
+    """Within- vs between-condition state retention per method and family with 95% intervals.
 
-    For each method on the x-axis, displays the chromatin state families side-by-side using distinct colors and markers.
-    Within-condition state retention P_within(A|A) is shown as filled markers and between-condition state retention
-    P_between(A|A) as open markers, connected by a vertical stem colored by state family.
-
-    Parameters
-    ----------
-    p_within_by_method : dict
-        Mapping from method key -> DataFrame of within-condition transition probabilities (source x destination).
-    p_between_by_method : dict
-        Mapping from method key -> DataFrame of between-condition transition probabilities (source x destination).
-    path : str, optional
-        Path to save the output PDF figure.
-    title : str, optional
-        Title for the figure.
-    figsize : tuple, optional
-        Figure size in inches. Defaults to (10.0, 5.2).
-    methods : list, optional
-        List of method keys to include. Defaults to the 8 standard methods.
-    families : list, optional
-        List of state family names. Defaults to STATE_FAMILY_ORDER.
-    family_colors : dict, optional
-        Mapping from state family name -> hex color. Defaults to STATE_FAMILY_COLORS.
-    family_markers : dict, optional
-        Mapping from state family name -> marker symbol. Defaults to STATE_FAMILY_MARKERS.
+    For each method on the x-axis the state families sit side by side, within-condition
+    retention P_within(A|A) as a filled marker and between-condition retention
+    P_between(A|A) as an open marker just to its right, each with its own 95%
+    interval from analyze.summarize_state_retention() (or its cross-dataset aggregate).
     """
     if methods is None:
-        methods = [
-            CHROMHMM_DEFAULT, JOINT_CHROMHMM,
-            KMEANS_HOMER, JOINT_KMEANS_HOMER,
-            KMEANS_MACS2, JOINT_KMEANS_MACS2,
-            KMEANS_OMNI, JOINT_KMEANS_OMNI
-        ]
-
+        methods = STATE_RETENTION_METHODS
     if families is None:
         families = [f for f in STATE_FAMILY_ORDER if f != "Unknown"]
-
     if family_colors is None:
         family_colors = STATE_FAMILY_COLORS
-
     if family_markers is None:
         family_markers = STATE_FAMILY_MARKERS
 
@@ -2621,31 +2686,45 @@ def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
 
     xs = np.arange(len(methods))
     n_f = len(families)
-    width = 0.58
-    offsets = np.linspace(-width / 2, width / 2, n_f) if n_f > 1 else [0.0]
+    width = 0.66
+    offsets = np.linspace(-width / 2, width / 2, n_f) if n_f > 1 else np.array([0.0])
+    # Within and between of a family side by side, inside the family's slot
+    step = width / max(n_f - 1, 1)
+    pair_dx = step * 0.22
 
+    # Light grey stripes under every other family slot to tell the families apart
+    for x_m in xs:
+        for i_f in range(1, n_f, 2):
+            x0 = x_m + offsets[i_f]
+            ax.axvspan(x0 - step / 2, x0 + step / 2, alpha=0.3, color="lightgrey", linewidth=0, zorder=0)
+
+    idx = summary.set_index(["Method", "Family"])
     for i_m, m in enumerate(methods):
-        df_w = p_within_by_method.get(m)
-        df_b = p_between_by_method.get(m)
-        if df_w is None or df_b is None:
-            continue
         for i_f, f in enumerate(families):
-            x = xs[i_m] + offsets[i_f]
+            if (m, f) not in idx.index:
+                continue
+            r = idx.loc[(m, f)]
             c = family_colors.get(f, "#666666")
             marker = family_markers.get(f, "o")
+            for stat, dx, face, edge, lw in (
+                    ("Within", -pair_dx, c, "black", 0.8),
+                    ("Between", pair_dx, "white", c, 1.6)):
+                y, lo, hi = r[stat], r[f"{stat}_lo"], r[f"{stat}_hi"]
+                if not np.isfinite(y):
+                    continue
+                x = xs[i_m] + offsets[i_f] + dx
+                if np.isfinite(lo) and np.isfinite(hi):
+                    ax.errorbar(x, y, yerr=[[max(y - lo, 0)], [max(hi - y, 0)]], fmt="none",
+                                ecolor=c, elinewidth=1.2, capsize=2.0, capthick=1.0,
+                                alpha=0.9, zorder=3)
+                ax.scatter(x, y, marker=marker, s=46, facecolor=face, edgecolor=edge,
+                           linewidth=lw, zorder=4)
 
-            y_w = df_w.loc[f, f] if (f in df_w.index and f in df_w.columns) else np.nan
-            y_b = df_b.loc[f, f] if (f in df_b.index and f in df_b.columns) else np.nan
-
-            if pd.notna(y_w) and pd.notna(y_b):
-                ax.plot([x, x], [y_b, y_w], color=c, linestyle="-", linewidth=2.0, alpha=0.85, zorder=2)
-                ax.scatter(x, y_w, marker=marker, s=60, facecolor=c, edgecolor="black", linewidth=0.8, zorder=4)
-                ax.scatter(x, y_b, marker=marker, s=60, facecolor="white", edgecolor=c, linewidth=1.8, zorder=4)
-            elif pd.notna(y_w):
-                ax.scatter(x, y_w, marker=marker, s=60, facecolor=c, edgecolor="black", linewidth=0.8, zorder=4)
-
+    for x in xs[:-1] + 0.5:
+        ax.axvline(x, color="#dddddd", linewidth=0.8, zorder=0)
     ax.set_xticks(xs)
     ax.set_xticklabels([display_name(m) for m in methods], rotation=45, ha="right", fontsize=TICK_FONTSIZE)
+    ax.set_xlim(xs[0] - 0.5, xs[-1] + 0.5)
     ax.set_ylabel(r"State retention probability $P(A \mid A)$", fontsize=AXIS_FONTSIZE)
     ax.set_ylim(0.0, 1.05)
     ax.grid(True, axis="y", linestyle="--", alpha=0.3)
@@ -2653,22 +2732,23 @@ def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
 
     family_handles = [
         mlines.Line2D([], [], color="none", marker=family_markers.get(f, "o"), markersize=8,
-                      markerfacecolor=family_colors.get(f, "#666666"), markeredgecolor="black", markeredgewidth=0.8,
-                      label=f)
+                      markerfacecolor=family_colors.get(f, "#666666"), markeredgecolor="black",
+                      markeredgewidth=0.8, label=f)
         for f in families
     ]
     retention_handles = [
         mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="black",
                       linestyle="none", label=r"Within-condition $P_{\mathrm{within}}(A\mid A)$"),
         mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="white",
-                      markeredgewidth=1.8, linestyle="none", label=r"Between-condition $P_{\mathrm{between}}(A\mid A)$")
+                      markeredgewidth=1.6, linestyle="none",
+                      label=r"Between-condition $P_{\mathrm{between}}(A\mid A)$"),
+        mlines.Line2D([], [], color="black", linewidth=1.2, marker="_", markersize=6,
+                      label="95% interval"),
     ]
-
     leg1 = ax.legend(handles=family_handles, title="State families", fontsize=LEGEND_FONTSIZE,
                      title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 1.0),
                      frameon=True, edgecolor="#cccccc")
     ax.add_artist(leg1)
-
     ax.legend(handles=retention_handles, title="State retention", fontsize=LEGEND_FONTSIZE,
               title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 0.42),
               frameon=True, edgecolor="#cccccc")
@@ -2676,12 +2756,13 @@ def plot_state_retention_dumbbell(p_within_by_method, p_between_by_method,
     if title is None:
         title = r"Chromatin state retention within vs. between conditions"
     ax.set_title(title, **TITLE_STYLE)
+    fig.text(0.5, 0.005, _state_retention_note(summary, note), ha="center", va="bottom",
+             fontsize=ANNOTATION_FONTSIZE, color="#555555")
 
-    plt.subplots_adjust(top=0.90, bottom=0.25, left=0.08, right=0.70)
+    plt.subplots_adjust(top=0.90, bottom=0.27, left=0.06, right=0.77)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
-
     return fig, ax
 
 
@@ -2727,7 +2808,7 @@ def _state_retention_note(summary, note):
 
 
 def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
-                                 families=None, note=None, panel_size=2.6):
+                                 families=None, note=None, panel_size=3.38):
     """Within- vs between-condition state retention with paired 2D intervals.
 
     One panel per state family, in a single row with the legend on the
@@ -2783,6 +2864,9 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
             lo, hi = max(lo - pad, 0.0), min(hi + pad, 1.0)
         else:
             lo, hi = 0.0, 1.0
+        # Shade the region above the diagonal (between > within)
+        ax.fill_between([lo, hi], [lo, hi], hi, color="lightgrey", alpha=0.3,
+                        linewidth=0, zorder=0)
         ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=1.0, zorder=1)
         ax.set_xlim(lo, hi)
         ax.set_ylim(lo, hi)
@@ -2793,23 +2877,31 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
         ax.xaxis.set_major_locator(plt.MaxNLocator(4))
         ax.yaxis.set_major_locator(plt.MaxNLocator(4))
 
-    axes[0].set_ylabel(r"Between-condition $P(A\mid A)$", fontsize=AXIS_FONTSIZE)
-    fig.supxlabel(r"Within-condition $P(A\mid A)$", fontsize=AXIS_FONTSIZE, y=0.07)
+    axes[0].set_ylabel("Between-condition retention", fontsize=AXIS_FONTSIZE)
+    fig.supxlabel("Within-condition retention", fontsize=AXIS_FONTSIZE, y=0.07)
 
     leg_ax = axes[len(families)]
     leg_ax.axis("off")
+    # Sides of the diagonal: shaded above, plain below
     handles = _state_retention_method_handles(methods) + [
+        Patch(facecolor="lightgrey", alpha=0.3, edgecolor="none",
+              label="Above: between-condition\nretention higher"),
         mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=1.0,
-                      label="Between = within\n(no condition specificity)")]
+                      label="Between = within\n(equal retention)"),
+        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.8,
+              label="Below: within-condition\nretention higher")]
     leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
                   title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
 
     if title is None:
         title = "Within- vs. between-condition chromatin state retention"
     fig.suptitle(title, **TITLE_STYLE)
-    fig.text(0.5, 0.005, _state_retention_note(summary, note), ha="center", va="bottom",
-             fontsize=ANNOTATION_FONTSIZE, color="#555555")
-    fig.tight_layout(rect=(0, 0.1, 1, 0.94), w_pad=0.6)
+    # note="" leaves the footnote out
+    note = _state_retention_note(summary, note)
+    if note:
+        fig.text(0.5, 0.005, note, ha="center", va="bottom",
+                 fontsize=ANNOTATION_FONTSIZE, color="#555555")
+    fig.tight_layout(rect=(0, 0.1 if note else 0.06, 1, 0.94), w_pad=0.6)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)

@@ -18,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 import seaborn as sns
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -2277,6 +2278,27 @@ def _draw_distance_tss_ratio(ax, df, labels, methods=DISTANCE_TSS_RATIO_METHODS)
     ax.set_xlabel("Distance to Nearest TSS", fontsize=10)
 
 
+def _shade_distance_tss_ratio(ax):
+    """Shade the log10 ratio > 0 half (between-sample agreement higher), as
+    above the diagonal of the state retention plots. Call after the y limits
+    are set."""
+    lo, hi = ax.get_ylim()
+    if hi > 0:
+        ax.axhspan(max(lo, 0.0), hi, color="lightgrey", alpha=0.3, linewidth=0, zorder=0)
+    ax.set_ylim(lo, hi)
+
+
+def _distance_tss_ratio_side_handles():
+    """Legend entries for the two sides of the log10 ratio = 0 line."""
+    return [
+        Patch(facecolor="lightgrey", alpha=0.3, edgecolor="none",
+              label="Above: between-sample\nagreement higher"),
+        Line2D([], [], color="black", lw=0.8, alpha=0.5, label="Between-sample = replicate"),
+        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.8,
+              label="Below: replicate\nagreement higher"),
+    ]
+
+
 def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-sample / replicate agreement vs. Distance to TSS",
                                            out_path=None, distance_labels=DISTANCE_TSS_LABELS,
                                            figsize=(8, 4.5), ylim=None):
@@ -2298,9 +2320,12 @@ def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-samp
     fig, ax = plt.subplots(figsize=figsize)
     _draw_distance_tss_ratio(ax, df_results, labels)
     ax.set_ylim(*(ylim or _distance_tss_log10_ylim(df_results["Log10Ratio"])))
+    _shade_distance_tss_ratio(ax)
     ax.set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=10)
-    if ax.get_legend_handles_labels()[0]:
-        ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0, fontsize=8, framealpha=0.9)
+    handles = ax.get_legend_handles_labels()[0]
+    if handles:
+        ax.legend(handles=handles + _distance_tss_ratio_side_handles(), bbox_to_anchor=(1.02, 1),
+                  loc="upper left", borderaxespad=0, fontsize=8, framealpha=0.9)
     if title:
         ax.set_title(title, fontsize=12, fontweight="bold")
     plt.tight_layout()
@@ -2338,10 +2363,13 @@ def plot_distance_tss_agreement_ratio_groups(df_results, groups,
         _draw_distance_tss_ratio(ax, df_sel[df_sel["Group"] == g], labels, methods)
         ax.set_title(g, fontsize=11, fontweight="bold")
     axes[0, 0].set_ylim(*(ylim or _distance_tss_log10_ylim(df_sel["Log10Ratio"])))
+    for ax in axes[0]:
+        _shade_distance_tss_ratio(ax)
     axes[0, 0].set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=10)
-    handles, leg_labels = axes[0, -1].get_legend_handles_labels()
+    handles = axes[0, -1].get_legend_handles_labels()[0]
     if handles:
-        axes[0, -1].legend(handles, leg_labels, bbox_to_anchor=(1.02, 1), loc="upper left",
+        axes[0, -1].legend(handles=handles + _distance_tss_ratio_side_handles(),
+                           bbox_to_anchor=(1.02, 1), loc="upper left",
                            borderaxespad=0, fontsize=8, framealpha=0.9)
     if title:
         fig.suptitle(title, fontsize=12, fontweight="bold", y=1.02)

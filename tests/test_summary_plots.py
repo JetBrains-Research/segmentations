@@ -459,39 +459,32 @@ def test_plot_replicates_vs_cross_sample_crosshair(tmp_path):
     assert [ax.get_title() for ax in axes[:2]] == ["ENCODE", "SAGAconf"]
 
 
-def test_plot_state_retention_dumbbell(tmp_path):
-    import pandas as pd
+def test_plot_replicates_vs_cross_sample_dumbbell_var(tmp_path):
     import numpy as np
-    import utils
+    import pandas as pd
+    rows = []
+    for ds in ["encode", "sagaconf", "epi1000"]:
+        for m in ["chromhmm_default", "joint_chromhmm"]:
+            rows += [{"Dataset": ds, "Method": m, "Comparison": "replicates",
+                      "Metric": "Kappa", "Value": v} for v in np.linspace(0.5, 0.8, 5)]
+            # Per-pair kappa can be negative: the y axis has to make room
+            rows += [{"Dataset": ds, "Method": m, "Comparison": "cross_sample",
+                      "Metric": "Kappa", "Value": v} for v in np.linspace(-0.1, 0.5, 10)]
+    df_comparisons = pd.DataFrame(rows)
 
-    methods = [
-        utils.CHROMHMM_DEFAULT, utils.JOINT_CHROMHMM,
-        utils.KMEANS_HOMER, utils.JOINT_KMEANS_HOMER,
-        utils.KMEANS_MACS2, utils.JOINT_KMEANS_MACS2,
-        utils.KMEANS_OMNI, utils.JOINT_KMEANS_OMNI
-    ]
-    families = [f for f in utils.STATE_FAMILY_ORDER if f != "Unknown"]
-
-    pw_by_method = {}
-    pb_by_method = {}
-    for m in methods:
-        data_w = np.full((len(families), len(families)), 0.1)
-        np.fill_diagonal(data_w, 0.8)
-        pw_by_method[m] = pd.DataFrame(data_w, index=families, columns=families)
-
-        data_b = np.full((len(families), len(families)), 0.1)
-        np.fill_diagonal(data_b, 0.4)
-        pb_by_method[m] = pd.DataFrame(data_b, index=families, columns=families)
-
-    outpath = str(tmp_path / "state_retention_test.pdf")
-    fig, ax = summary_plots.plot_state_retention_dumbbell(
-        pw_by_method, pb_by_method, path=outpath, title="State retention test"
-    )
+    outpath = str(tmp_path / "agreement_replicates_vs_cross_sample_kappa_var.pdf")
+    fig, ax, spread = summary_plots.plot_replicates_vs_cross_sample_dumbbell_var(
+        df_comparisons, metric="Kappa", path=outpath)
     assert os.path.exists(outpath)
-    assert ax is not None
     assert len(ax.get_xticks()) == 8
-    assert ax.get_ylabel() == r"State retention probability $P(A \mid A)$"
-    assert ax.get_ylim() == (0.0, 1.05)
+    assert len(spread) == 6
+    # One error bar per dataset, method and comparison
+    assert len(ax.containers) == 3 * 2 * 2
+    assert ax.get_ylim()[0] < spread["Cross_lo"].min()
+
+    fig, ax, spread = summary_plots.plot_replicates_vs_cross_sample_dumbbell_var(
+        df_comparisons, metric="AMI")
+    assert ax is None and spread.empty
 
 
 def test_plot_state_retention_figures_summary_notebook(tmp_path):
@@ -514,24 +507,6 @@ def test_plot_state_retention_figures_summary_notebook(tmp_path):
         utils.KMEANS_OMNI, utils.JOINT_KMEANS_OMNI
     ]
     families = [f for f in utils.STATE_FAMILY_ORDER if f != "Unknown"]
-
-    state_switch = {"p_within": {"balanced": {}}, "p_between": {"balanced": {}}}
-    for ds in ["encode", "sagaconf", "epi1000"]:
-        state_switch["p_within"]["balanced"][ds] = {}
-        state_switch["p_between"]["balanced"][ds] = {}
-        for m in methods:
-            data_w = np.full((len(families), len(families)), 0.1)
-            np.fill_diagonal(data_w, 0.75)
-            state_switch["p_within"]["balanced"][ds][m] = pd.DataFrame(data_w, index=families, columns=families)
-
-            data_b = np.full((len(families), len(families)), 0.1)
-            np.fill_diagonal(data_b, 0.35)
-            state_switch["p_between"]["balanced"][ds][m] = pd.DataFrame(data_b, index=families, columns=families)
-
-    written = env["plot_state_retention_dumbbells"](state_switch, str(tmp_path))
-    for ds in ["encode", "sagaconf", "epi1000"]:
-        assert f"state_retention_dumbbell_{ds}.pdf" in written
-        assert os.path.exists(tmp_path / f"state_retention_dumbbell_{ds}.pdf")
 
     # Within vs between with paired intervals, from the resampled summaries
     rows = []
