@@ -28,7 +28,8 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
 from utils import (METHOD_ORDER, DISPLAY_NAMES, scatter_points, strip_points,
-                   save_fig, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE,
+                   save_fig, fig_width, STRIP_SIZE, BAR_STYLE, TITLE_STYLE,
+                   AXIS_FONTSIZE, TICK_FONTSIZE,
                    LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE,
                    set_style)
 
@@ -178,10 +179,10 @@ def _grouped_bars(ax, methods, df_slice, y_col, err_col, points_col=None):
         if valid.any():
             ax.errorbar(x[valid] + offsets[etype], means[valid],
                         yerr=errs[valid], fmt="none", color="black",
-                        capsize=3, linewidth=1.0)
+                        capsize=1.5, linewidth=BAR_STYLE["err_kws"]["linewidth"])
         for xi, vals in zip(x, points):
             scatter_points(ax, xi + offsets[etype], vals,
-                           jitter=width * 0.3, size=5)
+                           jitter=width * 0.3, size=3)
 
     ax.set_xticks(x)
     ax.set_xticklabels([DISPLAY_NAMES.get(m, m) for m in methods],
@@ -205,7 +206,7 @@ def _plot_per_dataset(df_ds, dataset, y_col, err_col, points_col, ylabel,
     if not methods:
         print(f"  skipping {outpath}: no data")
         return
-    fig, ax = plt.subplots(figsize=(max(5, len(methods) * 0.9), 4.5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(methods) * 0.45)), 2.7))
     _grouped_bars(ax, methods, df_ds, y_col, err_col, points_col=points_col)
     _label_and_save(fig, ax,
                     ylabel=ylabel,
@@ -218,11 +219,10 @@ def plot_gini_per_dataset(df_ds, dataset, outpath):
     _plot_per_dataset(
         df_ds, dataset,
         y_col="mean_gini", err_col="std_gini", points_col="ginis",
-        ylabel="Mean Gini index (across states)",
+        ylabel="Mean Gini index\n(across states)",
         title_metric="State emission Gini index",
-        title_note="higher = signal concentrated in fewer marks = more specific state",
+        # title_note="higher = signal concentrated in fewer marks = more specific state",
         # xlabel_note="mean ± std of per-state Gini coefficients (points: states)",
-        xlabel_note="",
         outpath=outpath,
     )
 
@@ -255,7 +255,7 @@ def _plot_summary(df, datasets, y_col, std_col, ylabel,
     if df_agg.empty:
         return
     n_ds = df[df["method"].isin(methods)]["dataset"].nunique()
-    fig, ax = plt.subplots(figsize=(max(5, len(methods) * 0.9), 4.5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(methods) * 0.45)), 2.7))
     _grouped_bars(ax, methods, df_agg, y_col, std_col, points_col="points")
     _label_and_save(fig, ax,
                     ylabel=ylabel,
@@ -267,7 +267,7 @@ def _plot_summary(df, datasets, y_col, std_col, ylabel,
 def plot_gini_summary(df, datasets, outpath):
     _plot_summary(df, datasets,
                   y_col="mean_gini", std_col="std_gini",
-                  ylabel="Mean Gini index (across states)",
+                  ylabel="Mean Gini index\n(across states)",
                   title_metric="State emission Gini index",
                   title_note="higher = signal concentrated in fewer marks = more specific state",
                   outpath=outpath)
@@ -438,7 +438,7 @@ def plot_out_binem(df, methods, outfile, cross_assay=False):
     n_methods = len(method_labels)
     n_pairs = int(plot_df.groupby("method").size().max()) if not plot_df.empty else 0
 
-    fig, ax = plt.subplots(figsize=(max(8, n_methods * 1.4 + 2), 5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(4, n_methods * 0.7 + 1)), 2.8))
     sns.barplot(
         data=plot_df, x="Method", y="mean_sim",
         order=method_labels,
@@ -446,9 +446,9 @@ def plot_out_binem(df, methods, outfile, cross_assay=False):
         estimator="mean", ax=ax, **{**BAR_STYLE, "errorbar": "sd"},
     )
     strip_points(ax, data=plot_df, x="Method", y="mean_sim",
-                 order=method_labels, dodge=False, size=2)
+                 order=method_labels, dodge=False, size=STRIP_SIZE)
     ax.set_xlabel("")
-    ax.set_ylabel("Mean cosine similarity (matched states)", fontsize=AXIS_FONTSIZE)
+    ax.set_ylabel("Mean cosine similarity\n(matched states)", fontsize=AXIS_FONTSIZE)
     ax.set_ylim(0, 1)
     ax.grid(axis="y", alpha=0.3, linewidth=0.5)
     pair_note = " — ChIP↔Mint-ChIP pairs" if cross_assay else ""
@@ -457,7 +457,9 @@ def plot_out_binem(df, methods, outfile, cross_assay=False):
         f"({n_methods} methods, {n_pairs} dataset pairs per method)",
         **TITLE_STYLE
     )
-    ax.tick_params(axis="x", rotation=30, labelsize=TICK_FONTSIZE)
+    # 45 degrees, anchored at the bar: at 30 the long method names overlap
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right",
+             rotation_mode="anchor", fontsize=TICK_FONTSIZE)
     ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
     save_fig(fig, outfile)
 

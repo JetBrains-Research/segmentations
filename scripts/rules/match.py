@@ -373,8 +373,9 @@ def compare(ref_segs, work_segs, overlap, mapping, outdir):
             if union > 0:
                 mat[i, j] = ov / union
 
-    fig, ax = plt.subplots(figsize=(max(6, len(ref_states) * 0.5),
-                                    max(6, len(work_states) * 0.4)))
+    # A cell stays wide enough for its 2-decimal annotation at print size
+    fig, ax = plt.subplots(figsize=(utils.fig_width(max(3, len(ref_states) * 0.3)),
+                                    max(3, len(work_states) * 0.22)))
     im = ax.imshow(mat, cmap="Blues", vmin=0, vmax=1, aspect="auto")
     ax.set_xticks(range(len(ref_states)))
     ax.set_xticklabels(ref_states, rotation=90, fontsize=utils.TICK_FONTSIZE)
@@ -460,8 +461,8 @@ def _save_match_matrices(out_prefix, work_states, ref_states, mapping,
                 row.append(f"{quality[wi, ri]:.4f}")
             f.write("\t".join(row) + "\n")
 
-    fig, ax = plt.subplots(figsize=(max(6, len(ref_states) * 0.5),
-                                    max(6, len(work_states) * 0.4)))
+    fig, ax = plt.subplots(figsize=(utils.fig_width(max(3, len(ref_states) * 0.25)),
+                                    max(3, len(work_states) * 0.2)))
     # Row-normalize for the heatmap to make states with small coverage visible.
     plot_scores = (jaccard if quality is None else quality).copy()
     row_max = plot_scores.max(axis=1, keepdims=True)
@@ -483,10 +484,12 @@ def _save_match_matrices(out_prefix, work_states, ref_states, mapping,
         r = mapping.get(w, w)
         if r in r_idx:
             ax.add_patch(plt.Rectangle((r_idx[r] - 0.5, w_idx[w] - 0.5), 1, 1,
-                                       fill=False, edgecolor="red", linewidth=1.5))
+                                       fill=False, edgecolor="red", linewidth=1.0))
     fig.colorbar(im, ax=ax)
     fig.tight_layout()
-    fig.savefig(out_prefix + ".png", dpi=120, bbox_inches="tight")
+    # The figure is drawn at print size, a few inches wide: 240 dpi keeps the
+    # PNG legible when zoomed on screen
+    fig.savefig(out_prefix + ".png", dpi=240, bbox_inches="tight")
     plt.close(fig)
 
 

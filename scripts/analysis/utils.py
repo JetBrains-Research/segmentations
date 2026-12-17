@@ -26,16 +26,33 @@ import seaborn as sns
 # two variants after it cover the composition plots, whose Quiescent state
 # needs either a broken axis or a stack. Every other bar chart of the scripts
 # and notebooks takes the same BAR_STYLE and font sizes below.
-BAR_STYLE = dict(capsize=0.05, errorbar="se", err_kws={"linewidth": 2.0},
-                 edgecolor="lightgrey", linewidth=1)
-TITLE_STYLE = dict(fontsize=12, fontweight="bold")
-AXIS_FONTSIZE = 10
-TICK_FONTSIZE = 9
-LEGEND_FONTSIZE = 9
-LEGEND_TITLE_FONTSIZE = 10
-LABEL_FONTSIZE = 8
-ANNOTATION_FONTSIZE = 8
+#
+# Figures are drawn at their final print size, so that the text reads at its
+# nominal size in the paper: FULL_WIDTH (180 mm) for a full-width row, and
+# HALF_WIDTH (89 mm) for a single column, with 7 pt text and 6-6.5 pt ticks.
+# A figure is never wider than FULL_WIDTH - scaling it down to the page would
+# shrink its text below the sizes here.
+FULL_WIDTH = 180 / 25.4   # inches
+HALF_WIDTH = 89 / 25.4    # inches
+BAR_STYLE = dict(capsize=0.05, errorbar="se", err_kws={"linewidth": 1.0},
+                 edgecolor="lightgrey", linewidth=0.5)
+TITLE_STYLE = dict(fontsize=7, fontweight="bold")
+AXIS_FONTSIZE = 7
+TICK_FONTSIZE = 6.5
+LEGEND_FONTSIZE = 6.5
+LEGEND_TITLE_FONTSIZE = 7
+LABEL_FONTSIZE = 6
+ANNOTATION_FONTSIZE = 6
 FIGURE_DPI = 300
+# Inline display only (savefig.dpi is FIGURE_DPI): a figure at print size is
+# small on screen at matplotlib's 100 dpi.
+SCREEN_DPI = 150
+
+
+def fig_width(inches):
+    """*inches*, capped at FULL_WIDTH: the width of a figure sized from its
+    content, which must still fit the page at print size."""
+    return min(float(inches), FULL_WIDTH)
 
 
 def set_style():
@@ -44,19 +61,25 @@ def set_style():
     Every notebook calls this at the top, after its imports, and every plotting
     script at import: text a plot leaves unsized (colorbars, heatmap
     annotations, seaborn's own labels) and a raw savefig() then get the same
-    fonts and output settings as the figures save_fig() writes. Idempotent.
+    fonts and output settings as the figures save_fig() writes. Axes, ticks
+    and grid keep matplotlib's widths, which already suit the print size;
+    plotted lines and markers default to the thinner ones of the switch
+    forest in functional.ipynb. Idempotent.
     """
     plt.rcParams.update({
-        "font.size": TICK_FONTSIZE,
+        "font.size": AXIS_FONTSIZE,
         "axes.titlesize": TITLE_STYLE["fontsize"],
         "axes.titleweight": TITLE_STYLE["fontweight"],
         "axes.labelsize": AXIS_FONTSIZE,
         "xtick.labelsize": TICK_FONTSIZE,
         "ytick.labelsize": TICK_FONTSIZE,
+        "lines.linewidth": 1.0,
+        "lines.markersize": 4,
         "legend.fontsize": LEGEND_FONTSIZE,
         "legend.title_fontsize": LEGEND_TITLE_FONTSIZE,
         "figure.titlesize": TITLE_STYLE["fontsize"],
         "figure.titleweight": TITLE_STYLE["fontweight"],
+        "figure.dpi": SCREEN_DPI,
         "savefig.format": "pdf",
         "savefig.dpi": FIGURE_DPI,
         "savefig.bbox": "tight",
@@ -221,26 +244,6 @@ FAMILY_OF = {
 STATE_FAMILY_ORDER = [
     "Promoter", "Enhancer", "Transcribed", "Bivalent", "Polycomb", "Heterochromatin", "Quiescent"
 ]
-
-STATE_FAMILY_COLORS = {
-    "Promoter": "#FF0000",
-    "Enhancer": "#FFDF00",
-    "Transcribed": "#008000",
-    "Bivalent": "#CD5C5C",
-    "Polycomb": "#8937DF",
-    "Heterochromatin": "#4B0082",
-    "Quiescent": "#888888",
-}
-
-STATE_FAMILY_MARKERS = {
-    "Promoter": "o",
-    "Enhancer": "s",
-    "Transcribed": "^",
-    "Bivalent": "D",
-    "Polycomb": "v",
-    "Heterochromatin": "p",
-    "Quiescent": "X",
-}
 
 
 def state_to_family(state):
@@ -770,8 +773,8 @@ def should_compare(label_i, label_j):
 # Every bar chart with an error bar also shows the underlying observations.
 POINT_STYLE = dict(color="#333333", alpha=0.75, linewidth=0.3, edgecolor="white",
                    zorder=5)
-POINT_SIZE = 12   # matplotlib scatter marker area
-STRIP_SIZE = 2    # seaborn stripplot marker diameter
+POINT_SIZE = 6    # matplotlib scatter marker area, pt^2
+STRIP_SIZE = 1.5  # seaborn stripplot marker diameter, pt
 _STYLE_KEYS = ("color", "alpha", "linewidth", "edgecolor", "zorder")
 
 
@@ -944,7 +947,7 @@ def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
                 color=color, dodge=dodge, legend=dodge, ax=ax, **style)
     strip_points(ax, data=data if point_data is None else point_data, x=x, y=y,
                  **({"hue": hue, "hue_order": hue_order} if dodge else {}),
-                 order=order, dodge=dodge, **(points or {"size": 2}))
+                 order=order, dodge=dodge, **(points or {"size": STRIP_SIZE}))
     if hatch == "joint":
         hatch_joint(ax, plot_order or order)
     elif hatch == "all":
@@ -993,6 +996,40 @@ def close_gaps(ax, n_hue):
             collection.set_offsets(offsets)
 
 
+SEABORN_GROUP_WIDTH = 0.8
+
+
+def widen_groups(ax, width):
+    """Spread the dodged bars under every tick of *ax* to *width* of a tick.
+
+    seaborn lays a cluster of dodged bars over 0.8 of the distance between two
+    ticks, and its stripplot cannot be told otherwise; a wider cluster narrows
+    the gap between neighbouring ones. Every bar, error bar and point is moved
+    away from its tick by the same factor, so they stay aligned.
+    """
+    factor = width / SEABORN_GROUP_WIDTH
+
+    def moved(pos):
+        if not np.isfinite(pos):
+            return pos
+        tick = round(pos)
+        return tick + (pos - tick) * factor
+
+    for container in ax.containers:
+        for patch in container:
+            width = patch.get_width()
+            centre = moved(patch.get_x() + width / 2)
+            patch.set_width(width * factor)
+            patch.set_x(centre - width * factor / 2)
+    for line in ax.lines:
+        line.set_xdata([moved(v) for v in line.get_xdata()])
+    for collection in ax.collections:
+        offsets = collection.get_offsets()
+        if len(offsets):
+            offsets[:, 0] = [moved(v) for v in offsets[:, 0]]
+            collection.set_offsets(offsets)
+
+
 def _bar_legend(ax, levels, legend, title, kwargs):
     """Restyle the barplot legend outside the axes, or drop it."""
     if not legend:
@@ -1031,11 +1068,11 @@ def bar_labels(ax, data, x, y, order, fmt="{:.2f}", fontsize=LABEL_FONTSIZE):
 
 
 def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
-             color=None, ax=None, figsize=(6, 4.2), title=None, xlabel="",
+             color=None, ax=None, figsize=(3, 2.1), title=None, xlabel="",
              ylabel=None, xticklabels=None, rotation=45, tick_fontsize=TICK_FONTSIZE,
              ylim=None, log=False, labels=None, label_fontsize=LABEL_FONTSIZE, hatch="joint",
              legend=False, legend_title="Method", legend_kwargs=None, points=None,
-             point_data=None, gaps=True, path=None, **bar_kwargs):
+             point_data=None, gaps=True, group_width=None, path=None, **bar_kwargs):
     """Bar chart of *y* per *x* level, mean +- SE with the observations on top.
 
     *order* fixes the x levels (defaults to their order of appearance) and
@@ -1048,8 +1085,10 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     strip_points() keywords. *point_data* draws the points off a frame of its
     own - a subsample of *data*, where a bar holds too many observations to
     show all of them; the bars stay the mean over *data*. *gaps* False centres
-    the dodged bars of an x level missing some hue levels, close_gaps(). Extra
-    keywords go to sns.barplot().
+    the dodged bars of an x level missing some hue levels, close_gaps().
+    *group_width* spreads the dodged bars of an x level over that share of a
+    tick instead of seaborn's 0.8, widen_groups(), narrowing the gaps between
+    the x levels. Extra keywords go to sns.barplot().
 
     Writes the figure to *path* and closes it, or returns the axes when *path*
     is None; pass *ax* to draw into an existing figure instead.
@@ -1064,6 +1103,8 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
           bar_kwargs, point_data=point_data)
     if not gaps and hue is not None and hue != x:
         close_gaps(ax, len(hue_order or pd.unique(data[hue])))
+    if group_width is not None and hue is not None and hue != x:
+        widen_groups(ax, group_width)
 
     if title:
         ax.set_title(title, **TITLE_STYLE)
@@ -1094,14 +1135,14 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     return ax
 
 
-def break_marks(ax_top, ax_bot, size=10):
+def break_marks(ax_top, ax_bot, size=6):
     """Diagonal marks on both ends of the break between *ax_top* and *ax_bot*.
 
     A marker in axes coordinates, so the marks keep their size in points and
     stay on the corners however the figure is resized afterwards.
     """
     style = dict(marker=[(-1, -0.5), (1, 0.5)], markersize=size, linestyle="none",
-                 color="k", mec="k", mew=0.8, clip_on=False)
+                 color="k", mec="k", mew=0.6, clip_on=False)
     # seaborn leaves autoscaling on, and a new line would rescale the x range
     # of the categorical axes to the bars plus margins.
     for ax in (ax_top, ax_bot):
@@ -1111,7 +1152,7 @@ def break_marks(ax_top, ax_bot, size=10):
 
 
 def broken_bar_plot(data, x, y, order, break_low=0.20, break_high=0.40, top=1.02,
-                    height_ratios=(1, 4), figsize=(12, 6), title=None, xlabel=None,
+                    height_ratios=(1, 4), figsize=(6, 3), title=None, xlabel=None,
                     ylabel=None, xticklabels=None, rotation=45,
                     tick_fontsize=TICK_FONTSIZE, path=None, **kwargs):
     """bar_plot() with the y axis broken between *break_low* and *break_high*.
@@ -1152,7 +1193,7 @@ def broken_bar_plot(data, x, y, order, break_low=0.20, break_high=0.40, top=1.02
     return ax_top, ax_bot
 
 
-def stacked_bar_plot(pivot, colors=None, figsize=(15, 6), width=0.8, title=None,
+def stacked_bar_plot(pivot, colors=None, figsize=(FULL_WIDTH, 3), width=0.8, title=None,
                      xlabel=None, ylabel=None, xticklabels=None, rotation=90,
                      tick_fontsize=TICK_FONTSIZE, legend_title="State",
                      legend_fontsize=LEGEND_FONTSIZE, path=None):
@@ -1214,14 +1255,15 @@ def sample_pairs(pairs, limit=1000, seed=42):
 # thinner, down to BAR_CLUSTER_INCHES, and the clusters stay close together.
 # An axes is never narrower than BAR_AXES_INCHES[0], padding the x range
 # around a lone bar instead, nor wider than BAR_AXES_INCHES[1], where the bars
-# of the widest charts get thinner.
-BAR_INCHES = (0.22, 0.5)
+# of the widest charts get thinner - the cap keeps a figure, its labels and
+# legend included, within FULL_WIDTH at print size.
+BAR_INCHES = (0.11, 0.26)
 BAR_FEW = 4
 BAR_SHRINK = 0.35
-BAR_CLUSTER_INCHES = 0.12
-BAR_AXES_INCHES = (1.5, 20.0)
+BAR_CLUSTER_INCHES = 0.05
+BAR_AXES_INCHES = (0.7, 5.6)
 # State composition charts, whose thin state slices need the room, are drawn
-# COMPOSITION_WIDEN times wider than that, their axes cap included.
+# COMPOSITION_WIDEN times wider than that, up to the same axes cap.
 COMPOSITION_WIDEN = 1.3
 
 
@@ -1283,8 +1325,9 @@ def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
 
     With *tight* the layout is re-run every round, whose margins stay put in
     inches, so the figure grows by what the bars lack; without it the axes keep
-    their share of the figure, which scales instead. Every row of axes gets
-    its bars at least that wide; an axes left wider than its bars need - a lone
+    their share of the figure, which scales instead. The figure does not grow
+    past FULL_WIDTH (nor shrink below a width it was given above it), where
+    the bars get thinner. Every row of axes gets its bars at least that wide; an axes left wider than its bars need - a lone
     bar, a row with fewer bars than the widest one - pads its x range.
     """
     bars = _bar_axes(fig)
@@ -1294,10 +1337,10 @@ def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
         return
 
     def need(ax):
-        inches, width, widen = bars[ax]
+        inches, width, _ = bars[ax]
         lo, hi = ax.get_xlim()
         low, high = BAR_AXES_INCHES
-        return float(np.clip(inches * (hi - lo) / width, low, high * widen))
+        return float(np.clip(inches * (hi - lo) / width, low, high))
 
     for _ in range(rounds):
         if tight:
@@ -1313,9 +1356,17 @@ def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
         if abs(delta) < tolerance * fig_width:
             break
         if tight:
-            fig.set_figwidth(max(fig_width + delta, 1.0))
+            width = max(fig_width + delta, 1.0)
         else:
-            fig.set_figwidth(fig_width * max(need(ax) / have[ax] for ax in bars))
+            width = fig_width * max(need(ax) / have[ax] for ax in bars)
+        # Never wider than the page, counting what the tight bbox of the saved
+        # file adds outside the figure (a legend beside the axes): the bars
+        # get thinner instead.
+        outside = fig.get_tightbbox(fig.canvas.get_renderer()).width - fig_width
+        width = min(width, max(fig_width, FULL_WIDTH - max(outside, 0.0)))
+        if abs(width - fig_width) < tolerance * fig_width:
+            break
+        fig.set_figwidth(width)
 
     fig_width = fig.get_figwidth()
     for ax, (inches, width, _) in bars.items():

@@ -31,7 +31,7 @@ import utils
 from utils import seg_label as _seg_label, is_replicate as _is_replicate, \
                    should_compare as _should_compare, \
                    is_rep_pair as _is_rep_pair, display_name, \
-                   method_color, save_fig, \
+                   method_color, save_fig, fig_width, \
                    JACCARD, KAPPA, \
                    JACCARD_DISPLAY, KAPPA_DISPLAY, \
                    BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE, \
@@ -95,6 +95,16 @@ def _get_method_style(label):
     return display_name(label), method_color(label)
 
 
+def _upright_value_room(ax, headroom=0.25):
+    """Raise the top of *ax* so upright value labels over its bars stay inside.
+
+    At print size a bar is narrower than its value label, so the labels are
+    written upright, which needs the room above the tallest bar.
+    """
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi + headroom * (hi - lo))
+
+
 def _save_entropy_summary(results, outdir):
     """Entropy summary TSV and bar chart."""
     if not results:
@@ -105,7 +115,7 @@ def _save_entropy_summary(results, outdir):
     df.to_csv(summary_path, sep="\t", index=False, float_format="%.4f")
     print(f"  saved {summary_path}")
 
-    fig, ax = plt.subplots(figsize=(max(6, len(df) * 0.8), 4.2))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(df) * 0.4)), 2.6))
 
     styles = [_get_method_style(l) for l in df["segmentation"]]
     display_names = [s[0] for s in styles]
@@ -119,13 +129,15 @@ def _save_entropy_summary(results, outdir):
     ax.set_xticks(range(len(df)))
     ax.set_xticklabels(display_names, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
     ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel("Total transition matrix entropy (bits)", fontsize=AXIS_FONTSIZE)
+    ax.set_ylabel("Total transition matrix\nentropy (bits)", fontsize=AXIS_FONTSIZE)
     ax.set_title("Transition matrix entropy comparison", **TITLE_STYLE)
     ax.grid(axis="y", alpha=0.3)
-    
+
+    _upright_value_room(ax)
     yrange = ax.get_ylim()[1] - ax.get_ylim()[0]
     for i, v in enumerate(df["total_entropy"]):
-        ax.text(i, v + yrange * 0.01, f"{v:.3f}", ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
+        ax.text(i, v + yrange * 0.01, f"{v:.3f}", ha="center", va="bottom",
+                rotation=90, fontsize=LABEL_FONTSIZE)
     
     save_fig(fig, os.path.join(outdir, "entropy_summary.pdf"))
 
@@ -377,8 +389,10 @@ def compare_all(seg_paths, bin_sizes, outdir, analysis_dir=None, threads=None,
                 wide.to_csv(os.path.join(outdir, f"per_state_{metric}_vs_{ref_label}.tsv"),
                             sep="\t", float_format="%.4f")
                 vmax = max(float(np.nanmax(np.abs(wide.values))), 0.1) if not wide.isna().all().all() else 0.1
-                fig, ax = plt.subplots(figsize=(max(6, wide.shape[1] * 0.8),
-                                                max(4, wide.shape[0] * 0.35)))
+                # A cell wide enough for its 2-decimal annotation, plus the
+                # state labels and the colorbar
+                fig, ax = plt.subplots(figsize=(fig_width(wide.shape[1] * 0.3 + 1.6),
+                                                max(2.5, wide.shape[0] * 0.2)))
                 is_kappa = metric == KAPPA
                 sns.heatmap(wide, cmap="RdYlGn" if is_kappa else "YlGnBu",
                             vmin=-vmax if is_kappa else 0, vmax=vmax,
@@ -459,7 +473,7 @@ def _plot_segment_stats(df, outdir):
     ]:
         if col not in df.columns:
             continue
-        fig, ax = plt.subplots(figsize=(max(5, len(df) * 0.8), 3.5))
+        fig, ax = plt.subplots(figsize=(fig_width(max(3, len(df) * 0.4)), 2.4))
         vals = df[col].values
         ax.bar(x, vals, color="#4878CF", edgecolor="white", linewidth=0.5)
         ax.set_xticks(x)
@@ -468,10 +482,11 @@ def _plot_segment_stats(df, outdir):
         ax.set_title(title, **TITLE_STYLE)
         ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
         ax.grid(axis="y", alpha=0.3)
+        _upright_value_room(ax, headroom=0.35)
         for i, v in enumerate(vals):
             fmt = f"{v:.0f}" if v == int(v) else f"{v:.1f}"
             ax.text(i, v + (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.01,
-                    fmt, ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
+                    fmt, ha="center", va="bottom", rotation=90, fontsize=LABEL_FONTSIZE)
         save_fig(fig, os.path.join(outdir, f"{col}.pdf"), bbox_inches=None)
 
 

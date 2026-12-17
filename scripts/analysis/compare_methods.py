@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 
 import utils
 from utils import (METHOD_IDX, BIN_COLORS, METHOD_INFO, display_name,
-                   bin_color, load_matrix, save_fig,
+                   bin_color, load_matrix, save_fig, fig_width,
                    COMPOSITION, JACCARD, KAPPA,
                    COMPOSITION_DISPLAY, JACCARD_DISPLAY, KAPPA_DISPLAY,
                    TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE,
@@ -339,10 +339,14 @@ def _bar_panel(ax, df, col, title, ylabel=None):
     if ylabel:
         ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
     ax.grid(axis="y", alpha=0.3)
+    # At print size a bar is narrower than its value label: the labels are
+    # written upright, in room made above the tallest bar.
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi + 0.3 * (hi - lo))
     for i, v in enumerate(vals):
         if not np.isnan(v):
             ax.text(i, v + (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.01,
-                    f"{v:.2f}", ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
+                    f"{v:.2f}", ha="center", va="bottom", rotation=90, fontsize=LABEL_FONTSIZE)
 
 
 def plot_comparison(df, outdir):
@@ -350,7 +354,7 @@ def plot_comparison(df, outdir):
     from matplotlib.patches import Patch
 
     df_main = df[df["replicate"] == ""].reset_index(drop=True)
-    w = max(5, len(df_main) * 0.6)
+    w = fig_width(max(3, len(df_main) * 0.3))
 
     legend_elements = [
         Patch(facecolor=BIN_COLORS["default"],   label="Default binarization"),
@@ -361,7 +365,7 @@ def plot_comparison(df, outdir):
     ]
 
     def _make_fig():
-        fig, ax = plt.subplots(figsize=(w, 3.5))
+        fig, ax = plt.subplots(figsize=(w, 2.4))
         ax.legend(handles=legend_elements, fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
                   bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0)
         return fig, ax

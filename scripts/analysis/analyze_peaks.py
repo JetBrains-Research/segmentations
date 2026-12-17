@@ -24,7 +24,7 @@ import pandas as pd
 import seaborn as sns
 from utils import (BIN_COLORS, CHROMHMM_BIN, PEAKS_BIN, save_fig, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE,
                    TICK_FONTSIZE, LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE,
-                   set_style)
+                   HALF_WIDTH, fig_width, set_style)
 
 set_style()
 
@@ -168,7 +168,7 @@ def _bar_plot(df, value_col, ylabel, title, outpath):
     marks = sorted(df["mark"].unique())
     methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
     
-    fig, ax = plt.subplots(figsize=(max(5, len(marks) * 0.8), 4.2))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(marks) * 0.4)), 2.1))
     
     sns.barplot(data=df, x="mark", y=value_col, hue="method",
                 order=marks, hue_order=methods, palette=PALETTE,
@@ -180,7 +180,9 @@ def _bar_plot(df, value_col, ylabel, title, outpath):
     ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
     ax.set_title(title, **TITLE_STYLE)
     ax.grid(axis="y", alpha=0.3)
-    ax.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE)
+    # Outside the axes: at print size it would cover the bars
+    ax.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
+              bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0)
 
     save_fig(fig, outpath)
 
@@ -556,16 +558,18 @@ def plot_mark_coverage(df, outfile=None, title=None, ax=None, relative=True):
         return None, None
 
     if ax is None:
-        fig, ax = plt.subplots(figsize=(6.5, 4.5))
+        fig, ax = plt.subplots(figsize=(HALF_WIDTH, 2.5))
     else:
         fig = ax.get_figure()
 
     methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
     y_col = "fraction" if relative else "raw_bins"
-    y_label = r"Fraction of bins covered by $\geq N$ marks (norm. to N=1)" if relative else r"Bins covered by $\geq N$ marks"
+    # Two lines: on one the label is taller than the axes at print size
+    y_label = (r"Fraction of bins covered by" "\n" r"$\geq N$ marks (norm. to N=1)"
+               if relative else r"Bins covered by $\geq N$ marks")
 
     sns.lineplot(data=df, x="N", y=y_col, hue="method", hue_order=methods,
-                 palette=PALETTE, marker="o", markersize=6, errorbar="se",
+                 palette=PALETTE, marker="o", markersize=3, errorbar="se",
                  err_kws={"alpha": 0.2}, ax=ax)
 
     ax.set_xlabel("Number of marks (N)", fontsize=AXIS_FONTSIZE)
@@ -703,14 +707,14 @@ def plot_mark_combinations(df, outfile=None, title=None, ax=None):
         return None, None
 
     if ax is None:
-        fig, ax = plt.subplots(figsize=(6.5, 4.5))
+        fig, ax = plt.subplots(figsize=(HALF_WIDTH, 2.5))
     else:
         fig = ax.get_figure()
 
     methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
 
     sns.lineplot(data=df, x="N", y="combinations", hue="method", hue_order=methods,
-                 palette=PALETTE, marker="o", markersize=6, errorbar="se",
+                 palette=PALETTE, marker="o", markersize=3, errorbar="se",
                  err_kws={"alpha": 0.2}, ax=ax)
 
     ax.set_xlabel("Number of marks (N)", fontsize=AXIS_FONTSIZE)

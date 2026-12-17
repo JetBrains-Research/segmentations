@@ -23,9 +23,9 @@ import seaborn as sns
 
 sys.path.insert(0, os.path.dirname(__file__))
 import utils
-from utils import (save_fig, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE,
-                   LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE,
-                   ANNOTATION_FONTSIZE)
+from utils import (save_fig, fig_width, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE,
+                   TICK_FONTSIZE, LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE,
+                   LABEL_FONTSIZE, ANNOTATION_FONTSIZE, HALF_WIDTH)
 
 utils.set_style()
 
@@ -473,8 +473,9 @@ def save_transition_entropy(segs, bin_size, outdir):
         sep="\t", float_format="%.6f")
 
     label = os.path.basename(outdir)
-    fig, ax = plt.subplots(figsize=(max(5, len(states) * 0.4),
-                                    max(4, len(states) * 0.35)))
+    # A cell stays wide enough for its 2-decimal annotation at print size
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(states) * 0.3)),
+                                    max(2.5, len(states) * 0.25)))
     sns.heatmap(A, xticklabels=states, yticklabels=states,
                 cmap="Blues", vmin=0, vmax=1, ax=ax,
                 linewidths=0.3, annot=True, fmt=".2f",
@@ -587,7 +588,7 @@ def plot_state_consistency(state_depth_counts, title, out_path, colors=None):
     M = max(max(d.keys()) for d in state_depth_counts.values())
     states = sorted(state_depth_counts.keys(), key=_natural_sort_key)
 
-    fig = plt.figure(figsize=(8, 5))
+    fig = plt.figure(figsize=(4.2, 2.6))
     for state in states:
         depths = state_depth_counts[state]
         total_bins = depths[M]
@@ -607,14 +608,16 @@ def plot_state_consistency(state_depth_counts, title, out_path, colors=None):
             if c_upper in ["#FFFFFF", "#FFF", "WHITE"] or "QUIES" in state.upper():
                 color = "black"
 
-        plt.plot(x, y, label=state, marker='.', markersize=2, color=color, alpha=0.8)
+        plt.plot(x, y, label=state, marker='.', markersize=1.5, color=color, alpha=0.8)
 
     plt.title(f"State consistency ({title})", **TITLE_STYLE)
     plt.xlabel("Supported by <= N segmentations", fontsize=AXIS_FONTSIZE)
     plt.ylabel("% of state coverage", fontsize=AXIS_FONTSIZE)
     plt.xticks(fontsize=TICK_FONTSIZE)
     plt.yticks(fontsize=TICK_FONTSIZE)
-    plt.legend(bbox_to_anchor=(1.01, 1), loc='upper left', fontsize=LEGEND_FONTSIZE)
+    # Packed lines: a legend of all the states then stays about as tall as the axes
+    plt.legend(bbox_to_anchor=(1.01, 1), loc='upper left', fontsize=LEGEND_FONTSIZE,
+               labelspacing=0.3)
     plt.grid(True, alpha=0.3)
     save_fig(fig, out_path)
 
@@ -722,7 +725,7 @@ def compute_quiescent_consistency_curve(state_depth_counts, genome_size=None, fr
 def plot_method_consistency(state_depth_counts, title, out_path, color=None, linestyle=None,
                             exclude_quiescent=False, quiescent_fraction=False, yscale="linear",
                             genome_size=None, fractions=None, xlabel=None, ylabel=None,
-                            figsize=(8, 4)):
+                            figsize=(HALF_WIDTH, 2.2)):
     """Plot consistency curve without split by states: fraction of genome supported by >= N epigenomes."""
     if not state_depth_counts:
         return
@@ -746,7 +749,7 @@ def plot_method_consistency(state_depth_counts, title, out_path, color=None, lin
     fig = plt.figure(figsize=figsize)
     is_discrete = len(x) > 0 and isinstance(x[0], str)
     plot_x = range(len(x)) if is_discrete else x
-    plt.plot(plot_x, y, label=title, marker='.', markersize=4 if is_discrete else 2, color=color, linestyle=linestyle, alpha=0.9)
+    plt.plot(plot_x, y, label=title, marker='.', markersize=3 if is_discrete else 1.5, color=color, linestyle=linestyle, alpha=0.9)
     if yscale == "log1p":
         plt.yscale("function", functions=(np.log1p, np.expm1))
     elif isinstance(yscale, (tuple, list)) and len(yscale) == 2:
@@ -774,7 +777,7 @@ def plot_method_consistency(state_depth_counts, title, out_path, color=None, lin
 
 def plot_methods_consistency(methods_data, title, out_path, styles=None, exclude_quiescent=False,
                             quiescent_fraction=False, yscale="linear", genome_size=None,
-                            fractions=None, xlabel=None, ylabel=None, figsize=(8, 4)):
+                            fractions=None, xlabel=None, ylabel=None, figsize=(4.5, 2.3)):
     """Plot consistency curves for multiple methods on a single figure with project-wide styling.
 
     *methods_data*:
@@ -792,7 +795,8 @@ def plot_methods_consistency(methods_data, title, out_path, styles=None, exclude
     *fractions*: optional tuple of fractional thresholds for discrete x-axis
     *xlabel*: optional custom x-axis label
     *ylabel*: optional custom y-axis label
-    *figsize*: figure size tuple (default: (8, 4))
+    *figsize*: figure size tuple in inches at print size (default: (4.5, 2.3),
+        the legend outside on the right included)
     """
     if methods_data is None:
         return
@@ -872,7 +876,7 @@ def plot_methods_consistency(methods_data, title, out_path, styles=None, exclude
             style["linestyle"] = utils.method_linestyle(norm_k)
 
         plot_x = range(len(x)) if is_discrete else x
-        plt.plot(plot_x, y, label=label, marker='.', markersize=4 if is_discrete else 2, linewidth=1.5, alpha=0.9, **style)
+        plt.plot(plot_x, y, label=label, marker='.', markersize=3 if is_discrete else 1.5, linewidth=1.0, alpha=0.9, **style)
 
     if yscale == "log1p":
         plt.yscale("function", functions=(np.log1p, np.expm1))
@@ -965,7 +969,7 @@ def plot_stacked_consistency(state_depth_counts, title, out_path, colors=None,
     utils.stacked_bar_plot(
         df,
         colors=color_list,
-        figsize=(8, 5),
+        figsize=(4.5, 3.0),
         width=0.6,
         rotation=0,
         title=f"Method consistency ({title})",
@@ -1003,7 +1007,7 @@ def plot_segment_lengths(segs, outdir):
     
     df = pd.DataFrame({"state": states, "mean_length": means})
 
-    fig, ax = plt.subplots(figsize=(max(4, 0.3 * len(states)), 4.2))
+    fig, ax = plt.subplots(figsize=(fig_width(max(2, 0.15 * len(states))), 2.1))
     sns.barplot(data=df, x="state", y="mean_length", ax=ax, color="skyblue",
                 **BAR_STYLE)
     
@@ -1084,8 +1088,10 @@ def plot_emissions(states, marks, mat, outdir, subdir="bin_emissions"):
     edir = os.path.join(outdir, subdir)
     os.makedirs(edir, exist_ok=True)
     
-    fig, ax = plt.subplots(figsize=(max(4, 0.5 * len(marks)),
-                                    max(5, 0.4 * len(states))))
+    # A cell wide enough for its 2-decimal annotation, plus the state labels
+    # and the colorbar
+    fig, ax = plt.subplots(figsize=(fig_width(0.3 * len(marks) + 1.6),
+                                    max(2.5, 0.2 * len(states))))
     
     sns.heatmap(mat, annot=True, fmt=".2f", cmap="Blues", 
                 xticklabels=marks, yticklabels=states, 
@@ -1333,8 +1339,10 @@ def plot_enrichment(enrich_df, segs, outdir):
 
     scaled = _column_minmax_scale(fold_mat)
 
-    fig, ax = plt.subplots(figsize=(max(4, 0.6 * len(scaled.columns)),
-                                    max(5, 0.4 * len(scaled))))
+    # A cell wide enough for its 2-decimal annotation, plus the state labels
+    # and the colorbar
+    fig, ax = plt.subplots(figsize=(fig_width(0.3 * len(scaled.columns) + 1.6),
+                                    max(2.5, 0.2 * len(scaled))))
     
     sns.heatmap(scaled, annot=True, fmt=".2f", cmap="Blues", 
                 vmin=0, vmax=1, ax=ax,
@@ -2088,7 +2096,7 @@ def compute_distance_tss_discordance(codes_a, codes_b, dist_tiers, n_tiers=len(D
 
 def plot_distance_tss_agreement_grid(df_results, title="State agreement vs. Distance to TSS",
                                      out_path=None, distance_labels=DISTANCE_TSS_LABELS,
-                                     layout=(1, 4), figsize=(15, 3.8), ylim=None):
+                                     layout=(1, 4), figsize=(utils.FULL_WIDTH, 2.2), ylim=None):
     """Plot Layout 1: 4-Panel Grid by Method (Method-Centric View).
 
     Creates a 1x4 grid (or custom layout) where each panel represents one caller
@@ -2159,43 +2167,45 @@ def plot_distance_tss_agreement_grid(df_results, title="State agreement vs. Dist
             ind_b, ind_r, jnt_b, jnt_r = None, None, None, None
 
         if ind_b is not None and len(ind_b) == len(x):
-            ax.plot(x, ind_b, color=c_ind, lw=2.0, marker="o", markersize=4)
+            ax.plot(x, ind_b, color=c_ind, lw=1.2, marker="o", markersize=3)
         if ind_r is not None and len(ind_r) == len(x):
-            ax.plot(x, ind_r, color=c_ind, lw=1.5, ls="--", marker=".", markersize=4, alpha=0.7)
+            ax.plot(x, ind_r, color=c_ind, lw=0.9, ls="--", marker=".", markersize=3, alpha=0.7)
         if jnt_b is not None and len(jnt_b) == len(x):
-            ax.plot(x, jnt_b, color=c_jnt, lw=2.0, ls="-.", marker="s", markersize=4)
+            ax.plot(x, jnt_b, color=c_jnt, lw=1.2, ls="-.", marker="s", markersize=3)
         if jnt_r is not None and len(jnt_r) == len(x):
-            ax.plot(x, jnt_r, color=c_jnt, lw=1.5, ls=":", marker="x", markersize=4, alpha=0.7)
+            ax.plot(x, jnt_r, color=c_jnt, lw=0.9, ls=":", marker="x", markersize=3, alpha=0.7)
 
-        ax.set_title(panel_title, fontsize=11, fontweight="bold")
+        ax.set_title(panel_title, **TITLE_STYLE)
         ax.set_xticks(x)
-        ax.set_xticklabels(distance_labels, rotation=45, ha="right", fontsize=9)
+        ax.set_xticklabels(distance_labels, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
         ax.grid(True, linestyle=":", alpha=0.6)
         ax.set_ylim(ylim[0], ylim[1])
 
         if c == 0:
             ylabel = "State Agreement Rate" if (not isinstance(df_results, pd.DataFrame) or "Agreement" in df_results.columns or "Discordance" not in df_results.columns) else "State Discordance Rate"
-            ax.set_ylabel(ylabel, fontsize=10)
+            ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
         else:
             ax.set_ylabel("")
 
         if r == nrows - 1:
-            ax.set_xlabel("Distance to Nearest TSS", fontsize=10)
+            ax.set_xlabel("Distance to Nearest TSS", fontsize=AXIS_FONTSIZE)
         else:
             ax.set_xlabel("")
 
     legend_elements = [
-        Line2D([0], [0], color="grey", lw=2.0, ls="-", marker="o", markersize=4, label="Indiv — Between-sample"),
-        Line2D([0], [0], color="grey", lw=1.5, ls="--", marker=".", markersize=4, label="Indiv — Replicate"),
-        Line2D([0], [0], color="grey", lw=2.0, ls="-.", marker="s", markersize=4, label="Joint — Between-sample"),
-        Line2D([0], [0], color="grey", lw=1.5, ls=":", marker="x", markersize=4, label="Joint — Replicate"),
+        Line2D([0], [0], color="grey", lw=1.2, ls="-", marker="o", markersize=3, label="Indiv — Between-sample"),
+        Line2D([0], [0], color="grey", lw=0.9, ls="--", marker=".", markersize=3, label="Indiv — Replicate"),
+        Line2D([0], [0], color="grey", lw=1.2, ls="-.", marker="s", markersize=3, label="Joint — Between-sample"),
+        Line2D([0], [0], color="grey", lw=0.9, ls=":", marker="x", markersize=3, label="Joint — Replicate"),
     ]
     last_ax = axes.flat[len(panels) - 1]
     last_ax.legend(handles=legend_elements, bbox_to_anchor=(1.02, 1), loc="upper left",
-                   borderaxespad=0, fontsize=8, framealpha=0.9)
+                   borderaxespad=0, fontsize=LEGEND_FONTSIZE, framealpha=0.9)
+    if ncols > 1:
+        _distance_tss_narrow_panels(fig, axes)
 
     if title:
-        fig.suptitle(title, fontsize=12, fontweight="bold", y=1.005 if nrows > 1 else 1.02)
+        fig.suptitle(title, **TITLE_STYLE)
 
     plt.tight_layout()
     if out_path:
@@ -2204,6 +2214,16 @@ def plot_distance_tss_agreement_grid(df_results, title="State agreement vs. Dist
 
 
 plot_distance_tss_discordance_grid = plot_distance_tss_agreement_grid
+
+
+def _distance_tss_narrow_panels(fig, axes):
+    """Upright distance tick labels and one x label for the whole row: at print
+    size a panel of a multi-panel row is too narrow for 45-degree labels or
+    an x label of its own."""
+    for ax in np.ravel(axes):
+        plt.setp(ax.get_xticklabels(), rotation=90, ha="center")
+        ax.set_xlabel("")
+    fig.supxlabel("Distance to Nearest TSS", fontsize=AXIS_FONTSIZE)
 
 
 def compute_distance_tss_agreement_ratio(df_results, value_col="Agreement"):
@@ -2262,20 +2282,20 @@ def _draw_distance_tss_ratio(ax, df, labels, methods=DISTANCE_TSS_RATIO_METHODS)
     """Draw one log10 ratio curve per method on ``ax``, coloured by method:
     Individual solid with circles, Joint dash-dot with squares."""
     x = np.arange(len(labels))
-    ax.axhline(0.0, color="black", lw=0.8, alpha=0.5)
+    ax.axhline(0.0, color="black", lw=0.6, alpha=0.5)
     for m in methods:
         d = df[df["Method"] == m]
         if d.empty:
             continue
         y = d.groupby("Distance", sort=False)["Log10Ratio"].mean().reindex(labels).values
         is_joint = m in _DISTANCE_TSS_JOINT
-        ax.plot(x, y, color=utils.method_color(m), lw=2.0,
-                ls="-." if is_joint else "-", marker="s" if is_joint else "o", markersize=4,
+        ax.plot(x, y, color=utils.method_color(m), lw=1.2,
+                ls="-." if is_joint else "-", marker="s" if is_joint else "o", markersize=3,
                 label=utils.display_name(m))
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=9)
+    ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
     ax.grid(True, linestyle=":", alpha=0.6)
-    ax.set_xlabel("Distance to Nearest TSS", fontsize=10)
+    ax.set_xlabel("Distance to Nearest TSS", fontsize=AXIS_FONTSIZE)
 
 
 def _shade_distance_tss_ratio(ax):
@@ -2293,15 +2313,15 @@ def _distance_tss_ratio_side_handles():
     return [
         Patch(facecolor="lightgrey", alpha=0.3, edgecolor="none",
               label="Above: between-sample\nagreement higher"),
-        Line2D([], [], color="black", lw=0.8, alpha=0.5, label="Between-sample = replicate"),
-        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.8,
+        Line2D([], [], color="black", lw=0.6, alpha=0.5, label="Between-sample = replicate"),
+        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.5,
               label="Below: replicate\nagreement higher"),
     ]
 
 
 def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-sample / replicate agreement vs. Distance to TSS",
                                            out_path=None, distance_labels=DISTANCE_TSS_LABELS,
-                                           figsize=(8, 4.5), ylim=None):
+                                           figsize=(4.5, 2.5), ylim=None):
     """Plot log10 of the between-sample / replicate agreement ratio by distance to TSS.
 
     A single panel with one curve per method, coloured by method: Individual
@@ -2321,13 +2341,13 @@ def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-samp
     _draw_distance_tss_ratio(ax, df_results, labels)
     ax.set_ylim(*(ylim or _distance_tss_log10_ylim(df_results["Log10Ratio"])))
     _shade_distance_tss_ratio(ax)
-    ax.set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=10)
+    ax.set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=AXIS_FONTSIZE)
     handles = ax.get_legend_handles_labels()[0]
     if handles:
         ax.legend(handles=handles + _distance_tss_ratio_side_handles(), bbox_to_anchor=(1.02, 1),
-                  loc="upper left", borderaxespad=0, fontsize=8, framealpha=0.9)
+                  loc="upper left", borderaxespad=0, fontsize=LEGEND_FONTSIZE, framealpha=0.9)
     if title:
-        ax.set_title(title, fontsize=12, fontweight="bold")
+        ax.set_title(title, **TITLE_STYLE)
     plt.tight_layout()
     if out_path:
         save_fig(fig, out_path)
@@ -2337,10 +2357,18 @@ def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-samp
 def plot_distance_tss_agreement_ratio_groups(df_results, groups,
                                              title="log10 Between-sample / replicate agreement vs. Distance to TSS by state family",
                                              out_path=None, distance_labels=DISTANCE_TSS_LABELS,
-                                             panel_size=(3.2, 4.2), ylim=None, models=None):
+                                             panel_size=(1.4, 2.3), ylim=None, models=None,
+                                             width_scale=1.0):
     """1 x n panels of :func:`plot_distance_tss_agreement_ratio_grid`, one per
     state family in ``groups``, sharing the y axis and a single method legend.
     Groups with no rows are skipped.
+
+    ``panel_size`` is the size of one panel at print size; the figure is
+    capped at FULL_WIDTH, the panels narrowing to fit, then widened
+    ``width_scale`` times - above 1 the figure is wider than the page, and
+    its text shrinks below the print sizes when it is scaled to fit. The legend goes below
+    the row, in columns, rather than in a column of its own on the right,
+    which would take a fifth of the page from the panels.
 
     ``models`` = "individual" or "joint" draws only those methods. The default
     y range still spans all methods, so individual and joint figures share a
@@ -2357,23 +2385,30 @@ def plot_distance_tss_agreement_ratio_groups(df_results, groups,
                         & df_results["Method"].isin(DISTANCE_TSS_RATIO_METHODS)]
 
     n = len(groups)
-    fig, axes = plt.subplots(1, n, figsize=(panel_size[0] * n, panel_size[1]),
+    y_label_inches = 0.6
+    fig, axes = plt.subplots(1, n, figsize=(fig_width(panel_size[0] * n + y_label_inches) * width_scale,
+                                            panel_size[1]),
                              sharex=True, sharey=True, squeeze=False)
     for ax, g in zip(axes[0], groups):
         _draw_distance_tss_ratio(ax, df_sel[df_sel["Group"] == g], labels, methods)
-        ax.set_title(g, fontsize=11, fontweight="bold")
+        ax.set_title(g, **TITLE_STYLE)
     axes[0, 0].set_ylim(*(ylim or _distance_tss_log10_ylim(df_sel["Log10Ratio"])))
     for ax in axes[0]:
         _shade_distance_tss_ratio(ax)
-    axes[0, 0].set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=10)
+    axes[0, 0].set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=AXIS_FONTSIZE)
+    if n > 1:
+        _distance_tss_narrow_panels(fig, axes)
+    if title:
+        fig.suptitle(title, **TITLE_STYLE)
+    plt.tight_layout()
     handles = axes[0, -1].get_legend_handles_labels()[0]
     if handles:
-        axes[0, -1].legend(handles=handles + _distance_tss_ratio_side_handles(),
-                           bbox_to_anchor=(1.02, 1), loc="upper left",
-                           borderaxespad=0, fontsize=8, framealpha=0.9)
-    if title:
-        fig.suptitle(title, fontsize=12, fontweight="bold", y=1.02)
-    plt.tight_layout()
+        # Below the figure, which savefig's tight bounding box takes in; a
+        # column is about 1.4 in wide, so a narrow row of panels gets fewer
+        fig.legend(handles=handles + _distance_tss_ratio_side_handles(),
+                   loc="upper center", bbox_to_anchor=(0.5, 0),
+                   ncol=max(1, min(4, int(fig.get_figwidth() // 1.5))),
+                   fontsize=LEGEND_FONTSIZE, frameon=False)
     if out_path:
         save_fig(fig, out_path)
     return fig

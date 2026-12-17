@@ -11,6 +11,7 @@ argument that is set selects one plot group.
 import glob
 import os
 import sys
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,7 +40,8 @@ from utils import (METHOD_ORDER, DISPLAY_NAMES, BIN_COLORS, METHOD_INFO,
                    COSINE_DISPLAY,
                    BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE,
                    LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE, ANNOTATION_FONTSIZE,
-                   STATE_FAMILY_ORDER, STATE_FAMILY_COLORS, STATE_FAMILY_MARKERS,
+                   FULL_WIDTH, HALF_WIDTH, fig_width,
+                   STATE_FAMILY_ORDER,
                    set_style)
 
 set_style()
@@ -359,7 +361,7 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
 
     # A placeholder rather than a skip, so the output file always exists.
     if np.all(np.isnan(means)):
-        fig, ax = plt.subplots(figsize=(5, 4))
+        fig, ax = plt.subplots(figsize=(2.5, 2))
         ax.text(0.5, 0.5, "No data available", ha="center", va="center",
                 transform=ax.transAxes, fontsize=AXIS_FONTSIZE, color="grey")
         ax.set_axis_off()
@@ -368,7 +370,7 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
         return
 
     x = np.arange(len(methods))
-    fig, ax = plt.subplots(figsize=(max(5, len(methods) * 0.8), 4.2))
+    fig, ax = plt.subplots(figsize=(fig_width(max(2.5, len(methods) * 0.4)), 2.1))
 
     df_melted = data.loc[methods].reset_index().melt(id_vars='index', var_name='dataset', value_name='value')
     df_melted = df_melted.rename(columns={'index': 'method'})
@@ -381,7 +383,7 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
                 ax=ax, legend=False, **BAR_STYLE)
 
     strip_points(ax, data=df_melted, x="display_name", y="value",
-                 order=display_order, dodge=False, size=2)
+                 order=display_order, dodge=False)
 
     group_xticks(ax, display, fontsize=TICK_FONTSIZE)
     ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
@@ -393,6 +395,7 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
     # Only datasets with data for the plotted methods count, so RNA-seq/ATAC-seq
     # plots report the datasets where that information was available.
     n_ds = data.loc[methods].notna().any(axis=0).sum()
+    label_top, label_lines = ax.get_ylim()[0], 1
     for i, (m, se, c) in enumerate(zip(means, ses, counts)):
         if np.isnan(m) or c == 0:
             continue
@@ -403,9 +406,15 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
             top = max(top, float(vmax))
         lbl = f"{m:.2f}"
         if partial_note and c < n_ds:
-            lbl += f"\n(n={c})"
+            # No parentheses: at print size a bar is barely wider than "0.00"
+            lbl += f"\nn={c}"
+            label_lines = 2
         ax.text(x[i], top + yrange * 0.01, lbl,
                 ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
+        label_top = max(label_top, top + yrange * 0.01)
+    # Room for the labels inside the axes, clear of the title: on a chart
+    # about an inch tall a line of label text is ~10% of the range.
+    ax.set_ylim(top=max(ax.get_ylim()[1], label_top + yrange * 0.12 * label_lines))
 
     ax.set_xlabel("", fontsize=AXIS_FONTSIZE, color="grey")
 
@@ -431,13 +440,13 @@ def _plot_2way_scatter(x_data, y_data, title, xlabel, ylabel, outpath, order=Non
         print(f"  skipping {outpath}: no data")
         return
 
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=(3.2, 2.5))
 
     for m in methods:
         color = method_color(m)
         marker = "o"
         label = DISPLAY_NAMES.get(m, m)
-        msize = 7
+        msize = 4
 
         ds_common = x_data.columns.intersection(y_data.columns)
         x_vals = x_data.loc[m, ds_common].astype(float)
@@ -458,12 +467,13 @@ def _plot_2way_scatter(x_data, y_data, title, xlabel, ylabel, outpath, order=Non
 
         # Individual dataset points, drawn where they fall: both axes are
         # continuous percentages, so there is nothing to jitter apart.
-        ax.scatter(x_vals, y_vals, color=color, alpha=0.15, s=15,
+        ax.scatter(x_vals, y_vals, color=color, alpha=0.15, s=5,
                    marker=marker, edgecolors='none')
 
         ax.errorbar(x_mean, y_mean, xerr=x_se, yerr=y_se, fmt=marker,
-                    color=color, label=label, markersize=msize, 
-                    markeredgecolor='white', markeredgewidth=1)
+                    color=color, label=label, markersize=msize,
+                    markeredgecolor='white', markeredgewidth=0.5,
+                    elinewidth=0.8)
 
     ax.set_title(title, **TITLE_STYLE)
     ax.set_xlabel(xlabel, fontsize=AXIS_FONTSIZE)
@@ -554,8 +564,8 @@ def _save_metric_heatmap(df, title, outfile, metric_label):
 
     is_kappa = KAPPA in metric_label.lower()
     vmax = max(float(np.nanmax(np.abs(df.values))), 0.1) if not df.isna().all().all() else 0.1
-    fig, ax = plt.subplots(figsize=(max(6, df.shape[1] * 0.8),
-                                    max(4, df.shape[0] * 0.35)))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, df.shape[1] * 0.4)),
+                                    max(2, df.shape[0] * 0.18)))
     sns.heatmap(df, cmap="RdYlGn" if is_kappa else "YlGnBu",
                 vmin=-vmax if is_kappa else 0, vmax=vmax, center=0 if is_kappa else None,
                 linewidths=0.5, annot=True, fmt=".2f",
@@ -598,7 +608,7 @@ def _plot_per_state_metrics(datasets, analysis_dirs, outdir, match_method):
         plot_df = df.dropna(subset=[metric])
         
         states_order = sort_states(plot_df["state"].unique())
-        fig, ax = plt.subplots(figsize=(max(12, len(states_order) * 0.8), 5))
+        fig, ax = plt.subplots(figsize=(fig_width(max(4, len(states_order) * 0.4)), 2.5))
         
         sns.barplot(data=plot_df, x="state", y=metric, 
                     order=states_order, color="#4878CF",
@@ -606,7 +616,7 @@ def _plot_per_state_metrics(datasets, analysis_dirs, outdir, match_method):
         
         strip_points(ax, data=plot_df, x="state", y=metric,
                      order=states_order,
-                     size=1.5, alpha=0.4, jitter=0.2)
+                     size=1, alpha=0.4, jitter=0.2)
         
         ax.set_title(f"Average Per-state {label} vs Reference", **TITLE_STYLE)
         ax.set_ylabel(label, fontsize=AXIS_FONTSIZE)
@@ -661,7 +671,7 @@ def _plot_rep_similarity_distribution(datasets, methods_dirs, outfile):
     palette = {metric: color for metric, _, color in metric_configs}
 
     n_methods = len(method_labels)
-    fig, ax = plt.subplots(figsize=(max(8, n_methods * 1.2 + 2), 5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(4, n_methods * 0.6 + 1)), 2.5))
     sns.barplot(
         data=plot_df, x="Method", y="value", hue="Metric",
         order=method_labels,
@@ -681,7 +691,7 @@ def _plot_rep_similarity_distribution(datasets, methods_dirs, outfile):
         f"({n_methods} methods, {n_ds} datasets with replicates)",
         **TITLE_STYLE
     )
-    group_xticks(ax, method_labels, rotation=30, fontsize=TICK_FONTSIZE)
+    group_xticks(ax, method_labels, rotation=45, fontsize=TICK_FONTSIZE)
     ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
     ax.legend(title="Metric", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
               bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
@@ -704,7 +714,7 @@ def _plot_rep_consistency_per_state(datasets, methods_dirs, outdir):
                           (KAPPA, KAPPA_DISPLAY)]:
         outpath = os.path.join(outdir, f"rep_consistency_per_state_{metric}.pdf")
 
-        fig, ax = plt.subplots(figsize=(max(10, len(states) * 0.8), 5))
+        fig, ax = plt.subplots(figsize=(fig_width(max(5, len(states) * 0.4)), 2.5))
 
         sns.barplot(
             data=df, x="state", y=metric, hue="Method",
@@ -813,14 +823,14 @@ def _peak_bar(data, col, ylabel, title, outpath, p_low=None, p_high=None, marks=
         marks = [m for m in marks if m in data["mark"].unique()]
     methods = [m for m in _PEAK_METHOD_ORDER if m in data["method"].unique()]
     x = np.arange(len(marks))
-    fig, ax = plt.subplots(figsize=(max(6, len(marks) * len(methods) * 0.22 + 2), 4.5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(marks) * len(methods) * 0.11 + 1)), 2.3))
 
     sns.barplot(data=data, x="mark", y=col, hue="method",
                 order=marks, hue_order=methods, palette=_PEAK_METHOD_COLORS,
                 ax=ax, **BAR_STYLE)
 
     strip_points(ax, data=data, x="mark", y=col, hue="method",
-                 order=marks, hue_order=methods, dodge=True, size=2)
+                 order=marks, hue_order=methods, dodge=True)
 
     ax.set_xticks(x)
     ax.set_xticklabels(marks, fontsize=TICK_FONTSIZE)
@@ -1022,7 +1032,7 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
     plot_df = pd.DataFrame(rows)
 
     n_methods = len(labels)
-    figw = max(16, len(states) * n_methods * 0.22)
+    figw = fig_width(max(5, len(states) * n_methods * 0.11))
 
     # Broken y-axis: the upper panel holds Quies/Het, the lower one the rest.
     BREAK_LOW  = 0.20
@@ -1030,7 +1040,7 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
 
     fig, (ax_top, ax_bot) = plt.subplots(
         2, 1, sharex=True,
-        figsize=(figw, 6),
+        figsize=(figw, 3),
         gridspec_kw={"height_ratios": [1, 4], "hspace": 0.06},
     )
 
@@ -1043,7 +1053,7 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
         )
         strip_points(ax, data=plot_df, x="State", y="fraction", hue="Method",
                      order=states, hue_order=labels,
-                     size=1.5, alpha=0.4, jitter=0.2)
+                     size=1, alpha=0.4, jitter=0.2)
 
     ax_top.set_ylim(BREAK_HIGH, 1.02)
     ax_bot.set_ylim(0, BREAK_LOW)
@@ -1055,7 +1065,7 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
 
     # Diagonal break marks at the left and right edges of both panels.
     d = 0.012
-    kwargs = dict(transform=fig.transFigure, color="k", clip_on=False, linewidth=0.8)
+    kwargs = dict(transform=fig.transFigure, color="k", clip_on=False, linewidth=0.6)
     for ax, sign in [(ax_top, -1), (ax_bot, 1)]:
         x0, x1 = ax.get_position().x0, ax.get_position().x1
         y  = ax.get_position().y0 if sign == 1 else ax.get_position().y1
@@ -1070,14 +1080,21 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
     ax_bot.set_xlabel("Chromatin state", fontsize=AXIS_FONTSIZE)
     ax_top.set_xlabel("")
 
+    # The legend goes above the panels, in rows of four: on the right it would
+    # add its width to axes that fit_bar_widths() already makes up to
+    # BAR_AXES_INCHES wide, past FULL_WIDTH. The title sits above the legend.
+    legend_cols = 4
     ax_top.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-                  bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
+                  bbox_to_anchor=(0.5, 1.04), loc="lower center", borderaxespad=0,
+                  ncol=legend_cols, frameon=False, columnspacing=1.2)
     if ax_bot.get_legend():
         ax_bot.get_legend().remove()
+    legend_rows = -(-n_methods // legend_cols) + 1   # + the legend title
 
     ax_top.set_title(
         "Genomic coverage per chromatin state — ENCODE reference vs de-novo methods\n"
         f"(datasets: {', '.join(datasets)})",
+        pad=legend_rows * LEGEND_FONTSIZE * 1.75 + 6,
         **TITLE_STYLE
     )
     ax_top.set_ylabel("")
@@ -1094,8 +1111,10 @@ def _stacked_composition_chart(coverages, labels, title, outfile,
     states = sort_states(all_states)
     state_colors = state_palette(states)
 
-    figw = max(8, len(labels) * 0.8)
-    fig, ax = plt.subplots(figsize=(figw, 5))
+    figw = fig_width(max(4, len(labels) * 0.4))
+    # Tall enough for the plot itself next to the legend of every state, which
+    # tight_layout() would otherwise make room for by flattening the axes.
+    fig, ax = plt.subplots(figsize=(figw, 3.0))
     widen_bars(ax)
     x = np.arange(len(labels))
     bottom = np.zeros(len(labels))
@@ -1127,8 +1146,12 @@ def _stacked_composition_chart(coverages, labels, title, outfile,
     ax.set_ylabel("Fraction of genome", fontsize=AXIS_FONTSIZE)
     ax.set_ylim(0, 1)
     ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-    ax.legend(title="State", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0, ncol=1)
+    # A compact legend, a point under the others: a twenty-state one would
+    # otherwise outgrow the plot.
+    ax.legend(title="State", fontsize=LEGEND_FONTSIZE - 1, title_fontsize=LEGEND_TITLE_FONTSIZE - 1,
+              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0, ncol=1,
+              labelspacing=0.15, handlelength=1.2, handleheight=0.6, handletextpad=0.4,
+              borderpad=0.3)
     ax.set_title(title, **TITLE_STYLE)
     save_fig(fig, outfile)
 
@@ -1210,7 +1233,10 @@ def _plot_method_composition(datasets, cells, workdir, markups_dir, nstates, out
 def _plot_per_dataset_method_composition(datasets, cells, workdir, nstates,
                                          method_key, method_label, outfile, match_method,
                                          ref_paths=None, markups_dir=None):
-    """Stacked bar chart: state fraction per dataset for a single method."""
+    """Stacked bar chart: state fraction per dataset for a single method.
+
+    The bars are labelled with the cell names, not the dataset keys.
+    """
 
     def _fracs_from_path(path):
         p = Path(path)
@@ -1248,8 +1274,8 @@ def _plot_per_dataset_method_composition(datasets, cells, workdir, nstates,
             if bed:
                 fracs = _fracs_from_path(bed)
                 if fracs:
-                    coverages[ds] = fracs
-                    labels_out.append(ds)
+                    coverages[cell] = fracs
+                    labels_out.append(cell)
     else:
         for ds, cell in zip(datasets, cells):
             try:
@@ -1258,8 +1284,8 @@ def _plot_per_dataset_method_composition(datasets, cells, workdir, nstates,
                 continue
             fracs = _fracs_from_path(bed)
             if fracs:
-                coverages[ds] = fracs
-                labels_out.append(ds)
+                coverages[cell] = fracs
+                labels_out.append(cell)
 
     if not coverages:
         print(f"  skipping {outfile}: no data for method {method_key}", file=sys.stderr)
@@ -1378,7 +1404,8 @@ def _plot_all_methods_sweep_composition(datasets, cells, workdir, nstates,
     state_colors = state_palette(states)
 
     n_methods = len(method_data)
-    fig, axes = plt.subplots(1, n_methods, figsize=(5.5 * n_methods, 5), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, n_methods, figsize=(fig_width(1.6 * n_methods + 1.2), 2.5),
+                             sharey=True, squeeze=False)
 
     for i, (m_key, m_label, coverages, labels) in enumerate(method_data):
         ax = axes[0, i]
@@ -1482,7 +1509,7 @@ def _plot_method_similarity_distribution(inter_ds_dir, methods, outfile,
     palette = SIMILARITY_COLORS
 
     n_methods = len(method_labels)
-    fig, ax = plt.subplots(figsize=(max(10, n_methods * 1.4 + 3), 5))
+    fig, ax = plt.subplots(figsize=(fig_width(max(5, n_methods * 0.7 + 1.5)), 2.5))
     sns.barplot(
         data=plot_df, x="Method", y="value", hue="Metric",
         order=method_labels,
@@ -1492,7 +1519,7 @@ def _plot_method_similarity_distribution(inter_ds_dir, methods, outfile,
     )
     strip_points(ax, data=plot_df, x="Method", y="value", hue="Metric",
                  order=method_labels,
-                 hue_order=SIMILARITY_ORDER, size=2)
+                 hue_order=SIMILARITY_ORDER)
     ax.set_xlabel("")
     ax.set_ylabel("Pairwise similarity", fontsize=AXIS_FONTSIZE)
     ax.set_ylim(0, 1)
@@ -1505,7 +1532,7 @@ def _plot_method_similarity_distribution(inter_ds_dir, methods, outfile,
         f"({n_methods} methods, n={n_ds} datasets, {n_pairs} pairs each)",
         **TITLE_STYLE
     )
-    group_xticks(ax, method_labels, rotation=30, fontsize=TICK_FONTSIZE)
+    group_xticks(ax, method_labels, rotation=45, fontsize=TICK_FONTSIZE)
     ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
     ax.legend(title="Metric", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
               bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
@@ -1524,7 +1551,7 @@ def _plot_reference_distribution(comp_path, kappa_path, jaccard_path, outfile):
                 rows.append({"Metric": metric, "value": float(mat.iloc[i, j])})
     plot_df = pd.DataFrame(rows)
 
-    fig, ax = plt.subplots(figsize=(5, 5))
+    fig, ax = plt.subplots(figsize=(2.5, 2.5))
     sns.barplot(data=plot_df, x="Metric", y="value", hue="Metric",
                 order=SIMILARITY_ORDER, palette=SIMILARITY_COLORS,
                 estimator="mean", ax=ax, legend=False, **BAR_STYLE)
@@ -1565,7 +1592,7 @@ def plot_reference_n_segments(datasets, methods_dirs, labels, outfile, title):
         if not vals:
             print(f"  skipping {outfile}: no reference data")
             return
-    fig, ax = plt.subplots(figsize=(max(5, len(labs) * 1.2), 4.2))
+    fig, ax = plt.subplots(figsize=(fig_width(max(2.5, len(labs) * 0.6)), 2.1))
     x = np.arange(len(labs))
     ax.bar(x, vals, color=BIN_COLORS["reference"], edgecolor=BAR_STYLE["edgecolor"], linewidth=BAR_STYLE["linewidth"])
     ax.set_xticks(x)
@@ -1614,7 +1641,7 @@ def _plot_per_dataset_all_methods_composition(datasets, cells, workdir, nstates,
         outfile = os.path.join(outdir, f"ds_composition_{ds}.pdf")
         _stacked_composition_chart(
             coverages, labels_out,
-            f"State composition — {ds} (all de-novo methods)",
+            f"State composition — {ds}",
             outfile, label_fontsize=TICK_FONTSIZE,
         )
 
@@ -2046,9 +2073,35 @@ STATE_SWITCH_GRID_CONFIG = [
 ]
 
 
+# The panels of the multi-panel state-switch figures are a quarter of
+# FULL_WIDTH wide, with the colorbar under them rather than beside, so a cell
+# of a family x family heatmap is about 0.2 in: "-0.25" fits it at 5.5 pt.
+STATE_SWITCH_GRID_ANNOT_FONTSIZE = 5.5
+STATE_SWITCH_CBAR_LABEL = r"State-switch enrichment  $\log_{10}(P_{\mathrm{between}} / P_{\mathrm{within}})$"
+
+
+def _state_switch_panels_layout(fig, sm, left, xlabel="Destination state family"):
+    """Margins of a multi-panel state-switch figure, fixed in inches, one
+    *xlabel* for all the panels and the horizontal colorbar under it.
+
+    *left* inches hold the row labels; the colorbar sits under the rotated
+    destination labels, so the panels get the whole page width.
+    """
+    fig_w, fig_h = fig.get_size_inches()
+    plt.subplots_adjust(top=1 - 0.4 / fig_h, bottom=1.3 / fig_h, left=left / fig_w,
+                        right=1 - 0.05 / fig_w, hspace=0.2, wspace=0.08)
+    centre = (left / fig_w + 1 - 0.05 / fig_w) / 2
+    fig.text(centre, 0.45 / fig_h, xlabel, ha="center", va="bottom", fontsize=AXIS_FONTSIZE)
+    cbar_ax = fig.add_axes([centre - 1.2 / fig_w, 0.27 / fig_h, 2.4 / fig_w, 0.08 / fig_h])
+    cbar = fig.colorbar(sm, cax=cbar_ax, orientation="horizontal")
+    cbar.set_label(STATE_SWITCH_CBAR_LABEL, fontsize=AXIS_FONTSIZE)
+    cbar.ax.tick_params(labelsize=TICK_FONTSIZE)
+    return cbar
+
+
 def plot_state_switch_heatmap(enrichment_df, title=None, path=None,
                               vmin=-1.0, vmax=1.0, cmap="RdBu_r",
-                              annot=True, fmt=".2f", figsize=(7, 6),
+                              annot=True, fmt=".2f", figsize=(HALF_WIDTH, 3.0),
                               xlabel="Destination state family",
                               ylabel="Source state family"):
     """Plot a single state-switch enrichment heatmap."""
@@ -2063,6 +2116,7 @@ def plot_state_switch_heatmap(enrichment_df, title=None, path=None,
         cmap=cmap,
         annot=annot,
         fmt=fmt,
+        annot_kws={"fontsize": ANNOTATION_FONTSIZE},
         cbar_kws={"label": r"$\log_{10}(P_{\mathrm{between}} / P_{\mathrm{within}})$"},
         linewidths=0.5,
         ax=ax
@@ -2082,7 +2136,7 @@ def plot_state_switch_heatmap(enrichment_df, title=None, path=None,
 def plot_state_switch_grid(enrichment_by_config, path=None,
                            title="Chromatin state-switch enrichment across biological conditions",
                            vmin=-1.0, vmax=1.0, cmap="RdBu_r", annot=True, fmt=".2f",
-                           figsize=(22, 11)):
+                           figsize=(FULL_WIDTH, 4.9)):
     """Plot the main 2x4 state-switch enrichment grid.
 
     Arrange:
@@ -2141,40 +2195,33 @@ def plot_state_switch_grid(enrichment_by_config, path=None,
                     cmap=cmap,
                     annot=annot,
                     fmt=fmt,
-                    annot_kws={"fontsize": 8},
+                    annot_kws={"fontsize": STATE_SWITCH_GRID_ANNOT_FONTSIZE},
                     cbar=False,
                     linewidths=0.5,
                     linecolor="#ececec",
                     ax=ax
                 )
-                ax.set_title(f"{caller} ({regime.lower()})", fontsize=LABEL_FONTSIZE, fontweight="bold", pad=8)
+                ax.set_title(f"{caller} ({regime.lower()})", fontsize=AXIS_FONTSIZE, fontweight="bold", pad=3)
             else:
                 ax.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax.transAxes)
-                ax.set_title(f"{caller} ({regime.lower()})", fontsize=LABEL_FONTSIZE, fontweight="bold", pad=8)
+                ax.set_title(f"{caller} ({regime.lower()})", fontsize=AXIS_FONTSIZE, fontweight="bold", pad=3)
 
             if c == 0:
-                ax.set_ylabel(f"{regime_label}\n\nSource state family", fontsize=AXIS_FONTSIZE)
+                ax.set_ylabel(f"{regime_label}\nSource state family", fontsize=AXIS_FONTSIZE)
             else:
                 ax.set_ylabel("")
 
+            # One destination label under all the panels, by the colorbar
+            ax.set_xlabel("")
             if r == n_rows - 1:
-                ax.set_xlabel("Destination state family", fontsize=AXIS_FONTSIZE)
                 ax.set_xticklabels(ax.get_xticklabels(), rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-            else:
-                ax.set_xlabel("")
 
             ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
 
-    plt.subplots_adjust(top=0.90, bottom=0.12, left=0.07, right=0.91, hspace=0.25, wspace=0.15)
-
+    # Two-line row labels and the longest family name on the left
+    _state_switch_panels_layout(fig, sm, left=1.3)
     if title:
-        fig.suptitle(title, fontsize=TITLE_STYLE.get("fontsize", 14), fontweight="bold", y=0.97)
-
-    cbar_ax = fig.add_axes([0.93, 0.18, 0.015, 0.68])
-    cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label(r"State-switch enrichment  $\log_{10}(P_{\mathrm{between}} / P_{\mathrm{within}})$",
-                   fontsize=AXIS_FONTSIZE)
-    cbar.ax.tick_params(labelsize=TICK_FONTSIZE)
+        fig.suptitle(title, y=1 - 0.03 / fig.get_figheight(), va="top", **TITLE_STYLE)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
@@ -2185,8 +2232,11 @@ def plot_state_switch_grid(enrichment_by_config, path=None,
 def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM default",
                                path=None, title=None,
                                vmin=-1.0, vmax=1.0, cmap="RdBu_r", annot=True, fmt=".2f",
-                               figsize=None):
+                               figsize=None, panel_size=1.9):
     """Plot state-switch enrichment heatmaps for a specific method across datasets side by side.
+
+    One row of *panel_size* inch square panels, not capped at FULL_WIDTH: at
+    the page width the annotated values of the panels run into each other.
 
     Parameters
     ----------
@@ -2207,11 +2257,14 @@ def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM de
     fmt : str
         Annotation formatting string.
     figsize : tuple, optional
-        Figure size in inches.
+        Figure size in inches, overrides *panel_size*.
     """
     n_datasets = len(enrichments_by_dataset)
     if figsize is None:
-        figsize = (5.5 * n_datasets + 1.5, 5.5)
+        # The row labels and the colorbar under the panels, as laid out by
+        # _state_switch_panels_layout(), plus the gaps between the panels
+        figsize = (1.23 + panel_size * (n_datasets + 0.08 * (n_datasets - 1)),
+                   panel_size + 1.7)
 
     fig, axes = plt.subplots(1, n_datasets, figsize=figsize, sharey=True)
     if n_datasets == 1:
@@ -2231,7 +2284,7 @@ def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM de
                 cmap=cmap,
                 annot=annot,
                 fmt=fmt,
-                annot_kws={"fontsize": 8},
+                annot_kws={"fontsize": STATE_SWITCH_GRID_ANNOT_FONTSIZE},
                 cbar=False,
                 linewidths=0.5,
                 linecolor="#ececec",
@@ -2240,8 +2293,9 @@ def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM de
         else:
             ax.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax.transAxes)
 
-        ax.set_title(ds_name, fontsize=LABEL_FONTSIZE, fontweight="bold", pad=8)
-        ax.set_xlabel("Destination state family", fontsize=AXIS_FONTSIZE)
+        ax.set_title(ds_name, fontsize=AXIS_FONTSIZE, fontweight="bold", pad=3)
+        # One destination label under all the panels, by the colorbar
+        ax.set_xlabel("")
         ax.set_xticklabels(ax.get_xticklabels(), rotation=45, ha="right", fontsize=TICK_FONTSIZE)
 
         if i == 0:
@@ -2251,17 +2305,10 @@ def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM de
 
         ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
 
-    plt.subplots_adjust(top=0.85, bottom=0.20, left=0.06, right=0.90, wspace=0.15)
-
+    _state_switch_panels_layout(fig, sm, left=1.18)
     if title is None:
         title = f"{method_label} chromatin state-switch enrichment across datasets"
-    fig.suptitle(title, fontsize=TITLE_STYLE.get("fontsize", 14), fontweight="bold", y=0.96)
-
-    cbar_ax = fig.add_axes([0.92, 0.22, 0.015, 0.60])
-    cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label(r"State-switch enrichment  $\log_{10}(P_{\mathrm{between}} / P_{\mathrm{within}})$",
-                   fontsize=AXIS_FONTSIZE)
-    cbar.ax.tick_params(labelsize=TICK_FONTSIZE)
+    fig.suptitle(title, y=1 - 0.03 / fig.get_figheight(), va="top", **TITLE_STYLE)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
@@ -2312,40 +2359,58 @@ def _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title,
 
     # Legend 1: Datasets (symbols)
     dataset_handles = [
-        mlines.Line2D([], [], color="none", marker=marker, markersize=8,
-                      markerfacecolor="#666666", markeredgecolor="black", markeredgewidth=0.8,
+        mlines.Line2D([], [], color="none", marker=marker, markersize=4.5,
+                      markerfacecolor="#666666", markeredgecolor="black", markeredgewidth=0.5,
                       label=label)
         for ds, (marker, label) in dataset_symbols.items()
     ]
 
     # Legend 2: Agreement Comparison (solid vs open)
     comparison_handles = [
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="black",
+        mlines.Line2D([], [], color="black", marker="o", markersize=4, markerfacecolor="black",
                       linestyle="none", label="Replicates (within-condition)"),
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="white",
-                      markeredgewidth=1.8, linestyle="none", label="Cross-sample (between-condition)")
+        mlines.Line2D([], [], color="black", marker="o", markersize=4, markerfacecolor="white",
+                      markeredgewidth=1.0, linestyle="none", label="Cross-sample (between-condition)")
     ] + list(extra_comparison_handles)
+
+    # Fixed margins in inches, so extra figure width goes to the plot area
+    fig_w = fig.get_size_inches()[0]
+    plt.subplots_adjust(top=0.90, bottom=0.25, left=0.6 / fig_w, right=1 - 1.75 / fig_w)
 
     leg1 = ax.legend(handles=dataset_handles, title="Datasets", fontsize=LEGEND_FONTSIZE,
                      title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 1.0),
                      frameon=True, edgecolor="#cccccc")
-    ax.add_artist(leg1)
-
-    ax.legend(handles=comparison_handles, title="Comparison", fontsize=LEGEND_FONTSIZE,
-              title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 0.65),
-              frameon=True, edgecolor="#cccccc")
+    leg2 = _legend_below(ax, leg1, handles=comparison_handles, title="Comparison", fontsize=LEGEND_FONTSIZE,
+                         title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
+    _fit_right_legends(fig, leg1, leg2)
 
     if title is None:
         title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
     ax.set_title(title, **TITLE_STYLE)
 
-    # Fixed margins in inches, so extra figure width goes to the plot area
-    fig_w = fig.get_size_inches()[0]
-    plt.subplots_adjust(top=0.90, bottom=0.25, left=0.68 / fig_w, right=1 - 2.38 / fig_w)
+
+def _legend_below(ax, upper, x=1.02, **kwargs):
+    """A second legend of *ax*, right under its legend *upper*.
+
+    At print size a legend takes a good share of the axes height, so a fixed
+    anchor in axes fraction would overlap the two; place the axes first.
+    """
+    ax.add_artist(upper)
+    extent = upper.get_window_extent(ax.figure.canvas.get_renderer())
+    y0 = ax.transAxes.inverted().transform((extent.x0, extent.y0))[1]
+    return ax.legend(loc="upper left", bbox_to_anchor=(x, y0 - 0.02), **kwargs)
+
+
+def _fit_right_legends(fig, *legends):
+    """Narrow the axes of *fig* so the *legends* to their right end inside
+    the figure: a figure at its print width must not grow when saved."""
+    renderer = fig.canvas.get_renderer()
+    width = max(leg.get_window_extent(renderer).width for leg in legends) / fig.dpi
+    fig.subplots_adjust(right=1 - (width + 0.25) / fig.get_figwidth())
 
 
 def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=None, methods=None,
-                                             title=None, figsize=(10.3, 5.0),
+                                             title=None, figsize=(FULL_WIDTH, 2.6),
                                              dataset_symbols=None, **kwargs):
     """Connected paired point-range (dumbbell) plot of within-condition replicate agreement vs between-condition cross-sample agreement.
 
@@ -2367,7 +2432,7 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
     title : str, optional
         Title for the figure.
     figsize : tuple, optional
-        Figure size in inches. Defaults to (10.3, 5.0).
+        Figure size in inches. Defaults to (FULL_WIDTH, 2.6), the print size.
     dataset_symbols : dict, optional
         Mapping from dataset key to (marker, display_name).
     """
@@ -2413,13 +2478,13 @@ def plot_replicates_vs_cross_sample_dumbbell(comparisons, metric="Kappa", path=N
 
                 if pd.notna(y_repl) and pd.notna(y_cross):
                     # Vertical stem connecting cross-sample floor to replicate ceiling
-                    ax.plot([x, x], [y_cross, y_repl], color=c, linestyle="-", linewidth=2.0, alpha=0.85, zorder=2)
+                    ax.plot([x, x], [y_cross, y_repl], color=c, linestyle="-", linewidth=1.0, alpha=0.85, zorder=2)
                     # Replicates (solid)
-                    ax.scatter(x, y_repl, marker=marker, s=65, facecolor=c, edgecolor="black", linewidth=0.8, zorder=4)
+                    ax.scatter(x, y_repl, marker=marker, s=16, facecolor=c, edgecolor="black", linewidth=0.5, zorder=4)
                     # Cross-sample (open)
-                    ax.scatter(x, y_cross, marker=marker, s=65, facecolor="white", edgecolor=c, linewidth=1.8, zorder=4)
+                    ax.scatter(x, y_cross, marker=marker, s=16, facecolor="white", edgecolor=c, linewidth=1.0, zorder=4)
                 elif pd.notna(y_repl):
-                    ax.scatter(x, y_repl, marker=marker, s=65, facecolor=c, edgecolor="black", linewidth=0.8, zorder=4)
+                    ax.scatter(x, y_repl, marker=marker, s=16, facecolor=c, edgecolor="black", linewidth=0.5, zorder=4)
 
     _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title)
 
@@ -2473,7 +2538,7 @@ def replicates_vs_cross_sample_spread(comparisons, metric="Kappa", methods=None,
 
 
 def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", path=None, methods=None,
-                                                 title=None, figsize=(10.3, 5.0), dataset_symbols=None,
+                                                 title=None, figsize=(FULL_WIDTH, 2.6), dataset_symbols=None,
                                                  level=AGREEMENT_SPREAD_LEVEL):
     """plot_replicates_vs_cross_sample_dumbbell() without the connecting stems:
     for each method and dataset the replicate (filled) and cross-sample (open)
@@ -2518,17 +2583,17 @@ def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", pa
                 continue
             r = idx.loc[(ds, m)]
             marker = dataset_symbols[ds][0]
-            for col, dx, face, edge, lw in (("Replicates", -pair_dx, c, "black", 0.8),
-                                            ("Cross", pair_dx, "white", c, 1.6)):
+            for col, dx, face, edge, lw in (("Replicates", -pair_dx, c, "black", 0.5),
+                                            ("Cross", pair_dx, "white", c, 0.9)):
                 y, lo, hi = r[col], r[f"{col}_lo"], r[f"{col}_hi"]
                 if not np.isfinite(y):
                     continue
                 x = xs[i_m] + offsets[i_ds] + dx
                 if np.isfinite(lo) and np.isfinite(hi):
                     ax.errorbar(x, y, yerr=[[max(y - lo, 0)], [max(hi - y, 0)]], fmt="none",
-                                ecolor=c, elinewidth=1.2, capsize=2.0, capthick=1.0,
+                                ecolor=c, elinewidth=0.7, capsize=1.0, capthick=0.6,
                                 alpha=0.9, zorder=3)
-                ax.scatter(x, y, marker=marker, s=46, facecolor=face, edgecolor=edge,
+                ax.scatter(x, y, marker=marker, s=12, facecolor=face, edgecolor=edge,
                            linewidth=lw, zorder=4)
 
     # Room for the error bars; kappa per pair can drop below 0
@@ -2539,7 +2604,7 @@ def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", pa
     hi = min(max(0.90, vals.max() + 0.02), 1.0) if len(vals) else 0.90
 
     pct = f"{100 * level:g}%"
-    interval_handle = mlines.Line2D([], [], color="black", linewidth=1.2, marker="_", markersize=6,
+    interval_handle = mlines.Line2D([], [], color="black", linewidth=0.7, marker="_", markersize=3,
                                     label=f"Central {pct} of pairs")
     _finish_agreement_dumbbell(fig, ax, methods, dataset_symbols, metric, title,
                                ylim=(lo, hi), extra_comparison_handles=[interval_handle])
@@ -2551,7 +2616,7 @@ def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", pa
 def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=None,
                                               methods=None, title=None, datasets=None,
                                               level=AGREEMENT_SPREAD_LEVEL, note=None,
-                                              panel_size=3.2):
+                                              panel_size=1.6):
     """Replicate (within-condition) vs cross-sample (between-condition)
     agreement with crosshair spreads, in the layout of
     plot_state_retention_scatter().
@@ -2588,11 +2653,14 @@ def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=
     else:
         lo, hi = 0.0, 1.0
 
+    # The legend column is wide enough for the longest model name; the
+    # footer under the panels is added by _footer_layout().
     legend_width = 1.25
     n_panels = len(datasets)
     fig, axes = plt.subplots(
         1, n_panels + 1,
-        figsize=(0.95 * panel_size * (n_panels + legend_width), panel_size + 0.75),
+        figsize=(fig_width(0.95 * panel_size * (n_panels + legend_width) + 0.3),
+                 panel_size + 0.45),
         gridspec_kw={"width_ratios": [1] * n_panels + [legend_width]})
     axes = np.atleast_1d(axes).ravel()
 
@@ -2610,30 +2678,28 @@ def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=
             c = method_color(m)
             marker, face = _state_retention_marker(m)
             ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
-                        elinewidth=1.2, capsize=0, alpha=0.9, zorder=3)
-            ax.scatter(x, y, marker=marker, s=42, facecolor=face, edgecolor=c,
-                       linewidth=1.4, zorder=4)
-        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=1.0, zorder=1)
+                        elinewidth=0.7, capsize=0, alpha=0.9, zorder=3)
+            ax.scatter(x, y, marker=marker, s=12, facecolor=face, edgecolor=c,
+                       linewidth=0.8, zorder=4)
+        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=0.6, zorder=1)
         ax.set_xlim(lo, hi)
         ax.set_ylim(lo, hi)
         ax.set_aspect("equal", adjustable="box")
         ax.set_title(ds_name, fontsize=AXIS_FONTSIZE, fontweight="bold")
         ax.grid(True, linestyle="--", alpha=0.3)
-        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE - 1)
-        ax.xaxis.set_major_locator(plt.MaxNLocator(5))
-        ax.yaxis.set_major_locator(plt.MaxNLocator(5))
+        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(4))
+        ax.yaxis.set_major_locator(plt.MaxNLocator(4))
     for ax in axes[1:n_panels]:
         ax.tick_params(axis="y", labelleft=False)
 
     axes[0].set_ylabel(f"Cross-sample {metric_display_name}\n(between-condition)",
                        fontsize=AXIS_FONTSIZE)
-    fig.supxlabel(f"Replicate {metric_display_name} (within-condition)",
-                  fontsize=AXIS_FONTSIZE, y=0.09)
 
     leg_ax = axes[n_panels]
     leg_ax.axis("off")
     handles = _state_retention_method_handles(methods) + [
-        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=1.0,
+        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=0.6,
                       label="Cross-sample = replicates")]
     leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
                   title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
@@ -2649,121 +2715,18 @@ def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=
         note = (f"Point = mean over the pairs; crosshair = central {pct} of the per-pair values "
                 f"({100 * (1 - level) / 2:g}-{100 * (1 + level) / 2:g} percentiles). "
                 "Pairs per model, replicates / cross-sample: "
-                + "; ".join(f"{name} {span('Replicates', ds)} / {span('Cross', ds)}"
+                # Non-breaking spaces keep a dataset's counts on one line of
+                # the wrapped footnote
+                + "; ".join(f"{name} {span('Replicates', ds)} / {span('Cross', ds)}"
                             for ds, name in datasets.items()))
     if title is None:
         title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
-    fig.suptitle(title, **TITLE_STYLE)
-    fig.text(0.5, 0.005, note, ha="center", va="bottom",
-             fontsize=ANNOTATION_FONTSIZE, color="#555555")
-    fig.tight_layout(rect=(0, 0.1, 1, 0.94), w_pad=0.6)
+    fig.suptitle(title, y=0.99, va="top", **TITLE_STYLE)
+    _footer_layout(fig, f"Replicate {metric_display_name} (within-condition)", note)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
     return fig, axes, spread
-
-
-def plot_state_retention_dumbbell_var(summary, path=None, title=None, figsize=(14.4, 5.2),
-                                      methods=None, families=None,
-                                      family_colors=None, family_markers=None, note=None):
-    """Within- vs between-condition state retention per method and family with 95% intervals.
-
-    For each method on the x-axis the state families sit side by side, within-condition
-    retention P_within(A|A) as a filled marker and between-condition retention
-    P_between(A|A) as an open marker just to its right, each with its own 95%
-    interval from analyze.summarize_state_retention() (or its cross-dataset aggregate).
-    """
-    if methods is None:
-        methods = STATE_RETENTION_METHODS
-    if families is None:
-        families = [f for f in STATE_FAMILY_ORDER if f != "Unknown"]
-    if family_colors is None:
-        family_colors = STATE_FAMILY_COLORS
-    if family_markers is None:
-        family_markers = STATE_FAMILY_MARKERS
-
-    fig, ax = plt.subplots(figsize=figsize)
-
-    xs = np.arange(len(methods))
-    n_f = len(families)
-    width = 0.66
-    offsets = np.linspace(-width / 2, width / 2, n_f) if n_f > 1 else np.array([0.0])
-    # Within and between of a family side by side, inside the family's slot
-    step = width / max(n_f - 1, 1)
-    pair_dx = step * 0.22
-
-    # Light grey stripes under every other family slot to tell the families apart
-    for x_m in xs:
-        for i_f in range(1, n_f, 2):
-            x0 = x_m + offsets[i_f]
-            ax.axvspan(x0 - step / 2, x0 + step / 2, alpha=0.3, color="lightgrey", linewidth=0, zorder=0)
-
-    idx = summary.set_index(["Method", "Family"])
-    for i_m, m in enumerate(methods):
-        for i_f, f in enumerate(families):
-            if (m, f) not in idx.index:
-                continue
-            r = idx.loc[(m, f)]
-            c = family_colors.get(f, "#666666")
-            marker = family_markers.get(f, "o")
-            for stat, dx, face, edge, lw in (
-                    ("Within", -pair_dx, c, "black", 0.8),
-                    ("Between", pair_dx, "white", c, 1.6)):
-                y, lo, hi = r[stat], r[f"{stat}_lo"], r[f"{stat}_hi"]
-                if not np.isfinite(y):
-                    continue
-                x = xs[i_m] + offsets[i_f] + dx
-                if np.isfinite(lo) and np.isfinite(hi):
-                    ax.errorbar(x, y, yerr=[[max(y - lo, 0)], [max(hi - y, 0)]], fmt="none",
-                                ecolor=c, elinewidth=1.2, capsize=2.0, capthick=1.0,
-                                alpha=0.9, zorder=3)
-                ax.scatter(x, y, marker=marker, s=46, facecolor=face, edgecolor=edge,
-                           linewidth=lw, zorder=4)
-
-    for x in xs[:-1] + 0.5:
-        ax.axvline(x, color="#dddddd", linewidth=0.8, zorder=0)
-    ax.set_xticks(xs)
-    ax.set_xticklabels([display_name(m) for m in methods], rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-    ax.set_xlim(xs[0] - 0.5, xs[-1] + 0.5)
-    ax.set_ylabel(r"State retention probability $P(A \mid A)$", fontsize=AXIS_FONTSIZE)
-    ax.set_ylim(0.0, 1.05)
-    ax.grid(True, axis="y", linestyle="--", alpha=0.3)
-    ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
-
-    family_handles = [
-        mlines.Line2D([], [], color="none", marker=family_markers.get(f, "o"), markersize=8,
-                      markerfacecolor=family_colors.get(f, "#666666"), markeredgecolor="black",
-                      markeredgewidth=0.8, label=f)
-        for f in families
-    ]
-    retention_handles = [
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="black",
-                      linestyle="none", label=r"Within-condition $P_{\mathrm{within}}(A\mid A)$"),
-        mlines.Line2D([], [], color="black", marker="o", markersize=7, markerfacecolor="white",
-                      markeredgewidth=1.6, linestyle="none",
-                      label=r"Between-condition $P_{\mathrm{between}}(A\mid A)$"),
-        mlines.Line2D([], [], color="black", linewidth=1.2, marker="_", markersize=6,
-                      label="95% interval"),
-    ]
-    leg1 = ax.legend(handles=family_handles, title="State families", fontsize=LEGEND_FONTSIZE,
-                     title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 1.0),
-                     frameon=True, edgecolor="#cccccc")
-    ax.add_artist(leg1)
-    ax.legend(handles=retention_handles, title="State retention", fontsize=LEGEND_FONTSIZE,
-              title_fontsize=LEGEND_TITLE_FONTSIZE, loc="upper left", bbox_to_anchor=(1.02, 0.42),
-              frameon=True, edgecolor="#cccccc")
-
-    if title is None:
-        title = r"Chromatin state retention within vs. between conditions"
-    ax.set_title(title, **TITLE_STYLE)
-    fig.text(0.5, 0.005, _state_retention_note(summary, note), ha="center", va="bottom",
-             fontsize=ANNOTATION_FONTSIZE, color="#555555")
-
-    plt.subplots_adjust(top=0.90, bottom=0.27, left=0.06, right=0.77)
-
-    if path:
-        save_fig(fig, path, tight=False, bar_width=False)
-    return fig, ax
 
 
 STATE_RETENTION_METHODS = [
@@ -2795,9 +2758,55 @@ def _state_retention_method_handles(methods):
         marker, face = _state_retention_marker(m)
         handles.append(mlines.Line2D([], [], color=method_color(m), marker=marker,
                                      markerfacecolor=face, markeredgecolor=method_color(m),
-                                     markeredgewidth=1.4, markersize=7, linewidth=1.0,
+                                     markeredgewidth=0.8, markersize=4, linewidth=0.7,
                                      label=display_name(m)))
     return handles
+
+
+def _wrap_note(note, width, fontsize=ANNOTATION_FONTSIZE):
+    """(*note* wrapped to lines *width* inches long, its height in inches).
+
+    A footnote of a print-size figure is longer than the figure is wide; an
+    average glyph is about half the font size wide.
+    """
+    if not note:
+        return "", 0.0
+    text = textwrap.fill(note, max(20, int(width * 72 / (0.55 * fontsize))))
+    return text, (text.count("\n") + 1) * fontsize * 1.3 / 72
+
+
+def _footer_layout(fig, xlabel, note, handles=(), top=0.15, w_pad=0.6, h_pad=1.5, ncol=None):
+    """Lay out the panels of *fig* over a footer: the figure-wide *xlabel*,
+    then the legend *handles*, if any, in *ncol* columns (one row by
+    default), then the wrapped *note*.
+
+    The figure grows by the height of the footer, and every margin is fixed
+    in inches, so the footer and title keep their print size whatever the
+    panels; tight_layout() leaves the suptitle and supxlabel out, hence the
+    explicit rect.
+    """
+    fig_w, panels_h = fig.get_size_inches()
+    text, note_h = _wrap_note(note, fig_w)
+    leg, legend_h = None, 0.0
+    if handles:
+        leg = fig.legend(handles=handles, loc="lower center", ncol=ncol or len(handles),
+                         fontsize=LEGEND_FONTSIZE, frameon=False, borderaxespad=0,
+                         columnspacing=1.5)
+        legend_h = leg.get_window_extent(fig.canvas.get_renderer()).height / fig.dpi
+    label_h = AXIS_FONTSIZE * 1.6 / 72
+    fig_h = panels_h + note_h + legend_h + label_h + 0.04
+    fig.set_figheight(fig_h)
+    y = 0.02
+    if text:
+        fig.text(0.5, y / fig_h, text, ha="center", va="bottom",
+                 fontsize=ANNOTATION_FONTSIZE, color="#555555")
+        y += note_h
+    if leg is not None:
+        leg.set_bbox_to_anchor((0.5, y / fig_h), transform=fig.transFigure)
+        y += legend_h + 0.02
+    fig.supxlabel(xlabel, fontsize=AXIS_FONTSIZE, y=y / fig_h, va="bottom")
+    fig.tight_layout(rect=(0, (y + label_h) / fig_h, 1, 1 - top / fig_h),
+                     w_pad=w_pad, h_pad=h_pad)
 
 
 def _state_retention_note(summary, note):
@@ -2808,11 +2817,18 @@ def _state_retention_note(summary, note):
 
 
 def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
-                                 families=None, note=None, panel_size=3.38):
+                                 families=None, note=None, panel_size=1.6, one_row=False):
     """Within- vs between-condition state retention with paired 2D intervals.
 
-    One panel per state family, in a single row with the legend on the
-    right; every method is a point at
+    One panel per state family, the model legend in the slot after the last
+    one - a single row up to three families, two rows of panel_size squares
+    beyond, as seven panels in a row would be under an inch each at
+    FULL_WIDTH - and the key to the two sides of the diagonal in a row under
+    the panels. *one_row* puts every family in a single row of panel_size
+    squares instead, the model legend joining the key under them; that
+    figure is not capped at FULL_WIDTH, so it is wider than the page and its
+    text shrinks below the print sizes when it is scaled to fit. Every
+    method is a point at
     (P_within(A|A), P_between(A|A)) with crosshair intervals from
     analyze.summarize_state_retention() (or its cross-dataset aggregate).
     On the diagonal a state is kept between conditions as often as between
@@ -2827,13 +2843,16 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
         families = [f for f in STATE_FAMILY_ORDER
                     if f != "Unknown" and (summary["Family"] == f).any()]
 
-    # One row of square panels, the last column holds the legend
-    legend_width = 1.45
+    # Square panels, the slot after the last one holds the model legend; the
+    # footer under the panels is added by _footer_layout()
+    n_slots = len(families) + (0 if one_row else 1)
+    n_cols = n_slots if one_row or n_slots <= 4 else -(-n_slots // 2)
+    n_rows = -(-n_slots // n_cols)
+    width = panel_size * n_cols + 0.35
     fig, axes = plt.subplots(
-        1, len(families) + 1,
-        figsize=(0.82 * panel_size * (len(families) + legend_width), panel_size + 0.55),
-        gridspec_kw={"width_ratios": [1] * len(families) + [legend_width]})
-    axes = np.atleast_1d(axes).ravel()
+        n_rows, n_cols, squeeze=False,
+        figsize=(width if one_row else fig_width(width), (panel_size + 0.35) * n_rows))
+    axes = axes.ravel()
 
     for ax, f in zip(axes, families):
         df_f = summary[summary["Family"] == f].set_index("Method")
@@ -2852,9 +2871,9 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
             c = method_color(m)
             marker, face = _state_retention_marker(m)
             ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
-                        elinewidth=1.2, capsize=0, alpha=0.9, zorder=3)
-            ax.scatter(x, y, marker=marker, s=42, facecolor=face, edgecolor=c,
-                       linewidth=1.4, zorder=4)
+                        elinewidth=0.7, capsize=0, alpha=0.9, zorder=3)
+            ax.scatter(x, y, marker=marker, s=12, facecolor=face, edgecolor=c,
+                       linewidth=0.8, zorder=4)
             vals += [x, y]
             vals += [v for v in (r["Within_lo"], r["Within_hi"],
                                  r["Between_lo"], r["Between_hi"]) if np.isfinite(v)]
@@ -2867,41 +2886,47 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
         # Shade the region above the diagonal (between > within)
         ax.fill_between([lo, hi], [lo, hi], hi, color="lightgrey", alpha=0.3,
                         linewidth=0, zorder=0)
-        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=1.0, zorder=1)
+        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=0.6, zorder=1)
         ax.set_xlim(lo, hi)
         ax.set_ylim(lo, hi)
         ax.set_aspect("equal", adjustable="box")
         ax.set_title(f, fontsize=AXIS_FONTSIZE, fontweight="bold")
         ax.grid(True, linestyle="--", alpha=0.3)
-        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE - 1)
+        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
         ax.xaxis.set_major_locator(plt.MaxNLocator(4))
         ax.yaxis.set_major_locator(plt.MaxNLocator(4))
 
-    axes[0].set_ylabel("Between-condition retention", fontsize=AXIS_FONTSIZE)
-    fig.supxlabel("Within-condition retention", fontsize=AXIS_FONTSIZE, y=0.07)
+    for ax in axes[::n_cols]:
+        ax.set_ylabel("Between-condition\nretention", fontsize=AXIS_FONTSIZE)
 
-    leg_ax = axes[len(families)]
-    leg_ax.axis("off")
+    for ax in axes[len(families):]:
+        ax.axis("off")
+    if not one_row:
+        axes[len(families)].legend(handles=_state_retention_method_handles(methods), title="Model",
+                                   loc="center left", fontsize=LEGEND_FONTSIZE,
+                                   title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True,
+                                   edgecolor="#cccccc")
     # Sides of the diagonal: shaded above, plain below
-    handles = _state_retention_method_handles(methods) + [
+    diagonal_handles = [
         Patch(facecolor="lightgrey", alpha=0.3, edgecolor="none",
-              label="Above: between-condition\nretention higher"),
-        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=1.0,
-                      label="Between = within\n(equal retention)"),
-        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.8,
-              label="Below: within-condition\nretention higher")]
-    leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
-                  title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
+              label="Above: between-condition higher"),
+        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=0.6,
+                      label="Between = within"),
+        Patch(facecolor="white", edgecolor="#cccccc", linewidth=0.5,
+              label="Below: within-condition higher")]
 
     if title is None:
         title = "Within- vs. between-condition chromatin state retention"
-    fig.suptitle(title, **TITLE_STYLE)
+    fig.suptitle(title, y=0.99, va="top", **TITLE_STYLE)
     # note="" leaves the footnote out
-    note = _state_retention_note(summary, note)
-    if note:
-        fig.text(0.5, 0.005, note, ha="center", va="bottom",
-                 fontsize=ANNOTATION_FONTSIZE, color="#555555")
-    fig.tight_layout(rect=(0, 0.1 if note else 0.06, 1, 0.94), w_pad=0.6)
+    if one_row:
+        # The models, then the diagonal key, under the panels
+        handles = _state_retention_method_handles(methods) + diagonal_handles
+        _footer_layout(fig, "Within-condition retention", _state_retention_note(summary, note),
+                       handles=handles, ncol=-(-len(handles) // 2))
+    else:
+        _footer_layout(fig, "Within-condition retention", _state_retention_note(summary, note),
+                       handles=diagonal_handles)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
