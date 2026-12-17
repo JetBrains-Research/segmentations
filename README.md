@@ -193,6 +193,7 @@ python $REPO/scripts/analysis/fidelity_data.py epi1000 --replicates $REPO/epi100
 
 1. Launch `analysis_encode.ipynb` for ENCODE analysis, cross-segmentation comparison and inter-dataset summary plots.
 2. Launch `analysis_epi1000.ipynb` for analysis of the 1000 epigenomes dataset.
+   Launch `switches.ipynb` for chromatin state switches at condition-specific features of the 1000 epigenomes.
 3. Launch `analysis_sagaconf.ipynb` for analysis of the SAGAconf dataset.
 4. Launch `match.ipynb` to analyze matching strategies and their qualities.
 5. Launch `parameters.ipynb` to analyze the variation of ChromHMM results by different parameters.
