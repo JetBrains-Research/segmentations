@@ -16,6 +16,9 @@ PEAKS_BIN=100;
 
 # Number of available CPUs (Linux: nproc, macOS: sysctl)
 NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu);
+# Java heap of ChromHMM: LearnModel keeps forward/backward arrays per training thread,
+# 4G runs out of memory with 16 threads. Override with JAVA_MEM=... bash ...
+JAVA_MEM=${JAVA_MEM:-32G};
 
 # Prepare file names.txt - is a list with names from E001 to E120
 
@@ -146,8 +149,8 @@ for E in $(cat names.txt); do echo $E;
   echo "$E$TAB$m$TAB$m.bed${TAB}Input.bed" >> $t/cell_mark_table.txt; 
  done 
  mkdir -p $E/chromhmm_binary;
- java -mx4000M -jar ChromHMM/ChromHMM.jar BinarizeBed -b $CHROMHMM_BIN hg19.chrom.sizes $t $t/cell_mark_table.txt $E/chromhmm_binary;
- java -mx4000M -jar ChromHMM/ChromHMM.jar LearnModel -p $NCPU -b $CHROMHMM_BIN $E/chromhmm_binary $E/${E}_chromhmm 15 hg19; 
+ java -mx"$JAVA_MEM" -jar ChromHMM/ChromHMM.jar BinarizeBed -b $CHROMHMM_BIN hg19.chrom.sizes $t $t/cell_mark_table.txt $E/chromhmm_binary;
+ java -mx"$JAVA_MEM" -jar ChromHMM/ChromHMM.jar LearnModel -p $NCPU -b $CHROMHMM_BIN $E/chromhmm_binary $E/${E}_chromhmm 15 hg19; 
 done
 
 # Peaks from binarized files for ChromHMM

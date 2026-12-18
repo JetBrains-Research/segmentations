@@ -13,6 +13,9 @@ CHROMHMM_BIN=200;
 PEAKS_BIN=100;
 # Number of available CPUs (Linux: nproc, macOS: sysctl)
 NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu);
+# Java heap of ChromHMM: LearnModel keeps forward/backward arrays per training thread,
+# 4G runs out of memory with 16 threads. Override with JAVA_MEM=... bash ...
+JAVA_MEM=${JAVA_MEM:-32G};
 
 # 1. Joint KMeans replicates states processing
 for ds in mcf7 gm12878 k562 cd14_monocyte hela_s3; do
@@ -78,7 +81,7 @@ for ds in mcf7 gm12878 k562 cd14_monocyte hela_s3; do
   --rep1 rep1/chromhmm_default --rep2 rep2/chromhmm_default --outdir $JOINT_BINARIZED;
  # A single model over both replicates, LearnModel segments each replicate as a cell
  # in the shared state space and writes rep1/rep2 _15_segments.bed and _dense.bed.
- java -mx4000M -jar $DIR/ChromHMM/ChromHMM.jar LearnModel -p "$NCPU" -b $CHROMHMM_BIN $JOINT_BINARIZED joint_chromhmm 15 hg38;
+ java -mx"$JAVA_MEM" -jar $DIR/ChromHMM/ChromHMM.jar LearnModel -p "$NCPU" -b $CHROMHMM_BIN $JOINT_BINARIZED joint_chromhmm 15 hg38;
  rm -rf $JOINT_BINARIZED;
 done
 

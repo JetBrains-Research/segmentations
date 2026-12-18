@@ -16,6 +16,9 @@ CHROMHMM_BIN=200
 PEAKS_BIN=100
 # Number of available CPUs (Linux: nproc, macOS: sysctl)
 NCPU=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+# Java heap of ChromHMM: LearnModel keeps forward/backward arrays per training thread,
+# 4G runs out of memory with 16 threads. Override with JAVA_MEM=... bash ...
+JAVA_MEM=${JAVA_MEM:-32G}
 # Marks list for the ENCODE datasets
 MARKS="H3K4me3,H3K27ac,H3K4me1,H3K36me3,H3K9me3,H3K27me3"
 REPS="rep1,rep2"
@@ -87,7 +90,7 @@ do
  JOINT_BINARIZED=$(mktemp -d)
  python "$ROOT/scripts/joint_chromhmm.py" concat \
  --rep1 rep1/chromhmm_default --rep2 rep2/chromhmm_default --outdir "$JOINT_BINARIZED"
- java -mx4000M -jar "$CHROMHMM_JAR" LearnModel \
+ java -mx"$JAVA_MEM" -jar "$CHROMHMM_JAR" LearnModel \
  -p "$NCPU" -b "$CHROMHMM_BIN" "$JOINT_BINARIZED" joint_chromhmm "$STATES" "$GENOME"
  rm -rf "$JOINT_BINARIZED"
 done
