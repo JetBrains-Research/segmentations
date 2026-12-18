@@ -81,6 +81,14 @@ joint state space:
 bash process_encode.sh
 ```
 
+ChromHMM over peaks of IMR-90, Monocytes and Spleen — HOMER, MACS2 and OmniPeak peaks binarized by
+ChromHMM `BinarizeBed -peaks`, then `LearnModel`, relabelled to the ENCODE reference
+(`{ds}/{caller}/{caller}_chromhmm_states_matched.bed`, read by `chromhmm_bins_vs_peaks.ipynb`):
+
+```bash
+bash process_chromhmm_peaks.sh
+```
+
 ### ENCODE Chromosome 1 BAM extraction (Parameter Variance Analysis)
 
 To extract chromosome 1 signal and control BAMs for parameter variance evaluation (`parameters.ipynb`):
@@ -192,6 +200,7 @@ python $REPO/scripts/analysis/fidelity_data.py epi1000 --replicates $REPO/epi100
 ## Analysis
 
 1. Launch `analysis_encode.ipynb` for ENCODE analysis, cross-segmentation comparison and inter-dataset summary plots.
+   Launch `chromhmm_bins_vs_peaks.ipynb` for KMeans vs ChromHMM segmentations learned over the same peak calls.
 2. Launch `analysis_epi1000.ipynb` for analysis of the 1000 epigenomes dataset.
    Launch `switches.ipynb` for chromatin state switches at condition-specific features of the 1000 epigenomes.
 3. Launch `analysis_sagaconf.ipynb` for analysis of the SAGAconf dataset.
