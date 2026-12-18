@@ -81,8 +81,11 @@ joint state space:
 bash process_encode.sh
 ```
 
-ChromHMM over peaks of IMR-90, Monocytes and Spleen — HOMER, MACS2 and OmniPeak peaks binarized by
-ChromHMM `BinarizeBed -peaks`, then `LearnModel`, relabelled to the ENCODE reference
+ChromHMM over peaks of every `config_encode.yaml` ChIP-seq dataset except the outliers and Mint-ChIP
+(pooled, no replicates) —
+ChromHMM `LearnModel` over the HOMER, MACS2 and OmniPeak peak binarization KMeans uses
+(`{ds}/{caller}/chromhmm_peaks/*_binary.txt.gz` of the Snakemake rule `binarize_peaks`),
+relabelled to the ENCODE reference
 (`{ds}/{caller}/{caller}_chromhmm_states_matched.bed`, read by `chromhmm_bins_vs_peaks.ipynb`):
 
 ```bash

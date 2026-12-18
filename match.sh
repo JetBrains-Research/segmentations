@@ -6,6 +6,9 @@ if [ -n "$ZSH_VERSION" ]; then
   setopt shwordsplit
   # Peaks are discovered by globbing, let unmatched patterns through as in bash
   setopt nonomatch
+  # Scripts pasted into an interactive zsh: treat # as a comment, otherwise a comment
+  # line is run as a command and one containing ( is a parse error
+  setopt interactivecomments
 fi
 
 # Relabel a model to the reference:
