@@ -2541,16 +2541,17 @@ STATE_RETENTION_INTERVAL_NOTES = {
 }
 
 
-def _state_retention_marker(method):
-    """(marker, facecolor) of a method: filled circle individual, open square joint."""
+def _state_retention_marker(method, joint_marker="s"):
+    """(marker, facecolor) of a method: filled circle individual, open
+    *joint_marker* (square by default) joint."""
     c = method_color(method)
-    return ("s", "white") if is_joint(method) else ("o", c)
+    return (joint_marker, "white") if is_joint(method) else ("o", c)
 
 
-def _state_retention_method_handles(methods):
+def _state_retention_method_handles(methods, joint_marker="s"):
     handles = []
     for m in methods:
-        marker, face = _state_retention_marker(m)
+        marker, face = _state_retention_marker(m, joint_marker)
         handles.append(mlines.Line2D([], [], color=method_color(m), marker=marker,
                                      markerfacecolor=face, markeredgecolor=method_color(m),
                                      markeredgewidth=0.8, markersize=4, linewidth=0.7,
@@ -2570,7 +2571,8 @@ def _wrap_note(note, width, fontsize=ANNOTATION_FONTSIZE):
     return text, (text.count("\n") + 1) * fontsize * 1.3 / 72
 
 
-def _footer_layout(fig, xlabel, note, handles=(), top=0.15, w_pad=0.6, h_pad=1.5, ncol=None):
+def _footer_layout(fig, xlabel, note, handles=(), top=0.15, w_pad=0.6, h_pad=1.5, ncol=None,
+                   pad=1.08, fit_aspect=False):
     """Lay out the panels of *fig* over a footer: the figure-wide *xlabel*,
     then the legend *handles*, if any, in *ncol* columns (one row by
     default), then the wrapped *note*.
@@ -2578,7 +2580,11 @@ def _footer_layout(fig, xlabel, note, handles=(), top=0.15, w_pad=0.6, h_pad=1.5
     The figure grows by the height of the footer, and every margin is fixed
     in inches, so the footer and title keep their print size whatever the
     panels; tight_layout() leaves the suptitle and supxlabel out, hence the
-    explicit rect.
+    explicit rect, and *pad* is its margin around the panels, in font sizes.
+    With *fit_aspect*, for a single row of panels with a fixed aspect, the
+    figure is then cut to the height of their boxes: a square box narrower
+    than its slot is as much shorter, which leaves empty bands above and
+    below the row.
     """
     fig_w, panels_h = fig.get_size_inches()
     text, note_h = _wrap_note(note, fig_w)
@@ -2588,20 +2594,46 @@ def _footer_layout(fig, xlabel, note, handles=(), top=0.15, w_pad=0.6, h_pad=1.5
                          fontsize=LEGEND_FONTSIZE, frameon=False, borderaxespad=0,
                          columnspacing=1.5)
         legend_h = leg.get_window_extent(fig.canvas.get_renderer()).height / fig.dpi
+    note_text = fig.text(0.5, 0, text, ha="center", va="bottom",
+                         fontsize=ANNOTATION_FONTSIZE, color="#555555") if text else None
     label_h = AXIS_FONTSIZE * 1.6 / 72
+
+    def place(fig_h):
+        """Set the height of the figure and stack the footer; the height of
+        the footer in inches."""
+        fig.set_figheight(fig_h)
+        y = 0.02
+        if note_text is not None:
+            note_text.set_y(y / fig_h)
+            y += note_h
+        if leg is not None:
+            leg.set_bbox_to_anchor((0.5, y / fig_h), transform=fig.transFigure)
+            y += legend_h + 0.02
+        fig.supxlabel(xlabel, fontsize=AXIS_FONTSIZE, y=y / fig_h, va="bottom")
+        return y + label_h
+
     fig_h = panels_h + note_h + legend_h + label_h + 0.04
-    fig.set_figheight(fig_h)
-    y = 0.02
-    if text:
-        fig.text(0.5, y / fig_h, text, ha="center", va="bottom",
-                 fontsize=ANNOTATION_FONTSIZE, color="#555555")
-        y += note_h
-    if leg is not None:
-        leg.set_bbox_to_anchor((0.5, y / fig_h), transform=fig.transFigure)
-        y += legend_h + 0.02
-    fig.supxlabel(xlabel, fontsize=AXIS_FONTSIZE, y=y / fig_h, va="bottom")
-    fig.tight_layout(rect=(0, (y + label_h) / fig_h, 1, 1 - top / fig_h),
-                     w_pad=w_pad, h_pad=h_pad)
+    footer_h = place(fig_h)
+    fig.tight_layout(rect=(0, footer_h / fig_h, 1, 1 - top / fig_h),
+                     pad=pad, w_pad=w_pad, h_pad=h_pad)
+    boxed = [ax for ax in fig.axes if ax.axison and ax.get_aspect() != "auto"]
+    if not (fit_aspect and boxed):
+        return
+    # The boxes and what stands above (titles) and below (tick labels) them,
+    # in inches; the columns keep their widths, so do the boxes
+    renderer = fig.canvas.get_renderer()
+    box_h = above = below = 0.0
+    for ax in boxed:
+        ax.apply_aspect()
+        box, bbox = ax.get_position(), ax.get_tightbbox(renderer)
+        box_h = max(box_h, box.height * fig_h)
+        above = max(above, bbox.y1 / fig.dpi - box.y1 * fig_h)
+        below = max(below, box.y0 * fig_h - bbox.y0 / fig.dpi)
+    pad_h = pad * plt.rcParams["font.size"] / 72
+    fig_h = footer_h + pad_h + below + box_h + above + pad_h + top
+    place(fig_h)
+    fig.subplots_adjust(bottom=(footer_h + pad_h + below) / fig_h,
+                        top=1 - (top + pad_h + above) / fig_h)
 
 
 def _state_retention_note(summary, note):
@@ -2664,7 +2696,7 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
             yerr = [[max(y - r["Between_lo"], 0)], [max(r["Between_hi"] - y, 0)]] \
                 if np.isfinite(r["Between_lo"]) else None
             c = method_color(m)
-            marker, face = _state_retention_marker(m)
+            marker, face = _state_retention_marker(m, joint_marker="o")
             ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
                         elinewidth=0.7, capsize=0, alpha=0.9, zorder=3)
             ax.scatter(x, y, marker=marker, s=12, facecolor=face, edgecolor=c,
@@ -2697,7 +2729,8 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
     for ax in axes[len(families):]:
         ax.axis("off")
     if not one_row:
-        axes[len(families)].legend(handles=_state_retention_method_handles(methods), title="Model",
+        axes[len(families)].legend(handles=_state_retention_method_handles(methods, joint_marker="o"),
+                                   title="Model",
                                    loc="center left", fontsize=LEGEND_FONTSIZE,
                                    title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True,
                                    edgecolor="#cccccc")
@@ -2716,9 +2749,10 @@ def plot_state_retention_scatter(summary, path=None, title=None, methods=None,
     # note="" leaves the footnote out
     if one_row:
         # The models, then the diagonal key, under the panels
-        handles = _state_retention_method_handles(methods) + diagonal_handles
+        handles = _state_retention_method_handles(methods, joint_marker="o") + diagonal_handles
         _footer_layout(fig, "Within-condition retention", _state_retention_note(summary, note),
-                       handles=handles, ncol=-(-len(handles) // 2))
+                       handles=handles, ncol=-(-len(handles) // 2), top=0.2, w_pad=0.2, pad=0.2,
+                       fit_aspect=True)
     else:
         _footer_layout(fig, "Within-condition retention", _state_retention_note(summary, note),
                        handles=diagonal_handles)

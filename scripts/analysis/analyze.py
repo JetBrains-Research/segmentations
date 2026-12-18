@@ -2258,30 +2258,35 @@ def _distance_tss_log10_ylim(values):
     return lo - pad, hi + pad
 
 
-def _distance_tss_ratio_methods(models=None):
-    """Ratio-plot methods, optionally only "individual" or "joint" models."""
-    if models is None:
-        return DISTANCE_TSS_RATIO_METHODS
-    if models not in ("individual", "joint"):
-        raise ValueError(f"models must be None, 'individual' or 'joint', got {models!r}")
-    want_joint = models == "joint"
-    return tuple(m for m in DISTANCE_TSS_RATIO_METHODS if (m in _DISTANCE_TSS_JOINT) == want_joint)
+def _distance_tss_ratio_methods(joint):
+    """The joint (``joint=True``) or individual ratio-plot methods."""
+    return tuple(m for m in DISTANCE_TSS_RATIO_METHODS if (m in _DISTANCE_TSS_JOINT) == joint)
 
 
-def _draw_distance_tss_ratio(ax, df, labels, methods=DISTANCE_TSS_RATIO_METHODS):
-    """Draw one log10 ratio curve per method on ``ax``, coloured by method:
-    Individual solid with circles, Joint dash-dot with squares."""
+def _draw_distance_tss_ratio(ax, df, labels, methods=DISTANCE_TSS_RATIO_METHODS,
+                             background_alpha=None):
+    """Draw one log10 ratio curve per method on ``ax``, in its caller's colour
+    (joint models not darkened): Individual solid with filled circles, Joint
+    dash-dot with unfilled circles.
+
+    ``background_alpha`` draws the curves faded to that alpha, under the
+    others and out of the legend, as context for the curves drawn on top."""
     x = np.arange(len(labels))
-    ax.axhline(0.0, color="black", lw=0.6, alpha=0.5)
+    background = background_alpha is not None
+    if not background:
+        ax.axhline(0.0, color="black", lw=0.6, alpha=0.5)
     for m in methods:
         d = df[df["Method"] == m]
         if d.empty:
             continue
         y = d.groupby("Distance", sort=False)["Log10Ratio"].mean().reindex(labels).values
         is_joint = m in _DISTANCE_TSS_JOINT
-        ax.plot(x, y, color=utils.method_color(m), lw=1.2,
-                ls="-." if is_joint else "-", marker="s" if is_joint else "o", markersize=3,
-                label=utils.display_name(m))
+        color = utils.bin_color(utils.parse_method(m)[0])
+        ax.plot(x, y, color=color, lw=1.2, ls="-." if is_joint else "-",
+                marker="o", markersize=3.5 if is_joint else 3,
+                markerfacecolor="white" if is_joint else color, markeredgewidth=0.9,
+                alpha=background_alpha, zorder=1.5 if background else 2,
+                label="_nolegend_" if background else utils.display_name(m))
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
     ax.grid(True, linestyle=":", alpha=0.6)
@@ -2344,27 +2349,31 @@ def plot_distance_tss_agreement_ratio_grid(df_results, title="log10 Between-samp
     return fig
 
 
-def plot_distance_tss_agreement_ratio_groups(df_results, groups,
-                                             title="log10 Between-sample / replicate agreement vs. Distance to TSS by state family",
-                                             out_path=None, distance_labels=DISTANCE_TSS_LABELS,
-                                             panel_size=(1.4, 2.3), ylim=None, models=None,
-                                             width_scale=1.0):
-    """1 x n panels of :func:`plot_distance_tss_agreement_ratio_grid`, one per
-    state family in ``groups``, sharing the y axis and a single method legend.
-    Groups with no rows are skipped.
+def plot_distance_tss_agreement_ratio_groups(
+        df_results, groups,
+        title="log10 Between-sample / replicate agreement vs. Distance to TSS by state family",
+        out_path=None, distance_labels=DISTANCE_TSS_LABELS,
+        panel_size=(1.4, 1.6), ylim=None, width_scale=1.0, background_alpha=0.1):
+    """log10 between-sample / replicate agreement ratio by distance to TSS:
+    a row of individual and a row of joint models, a column per state family
+    in ``groups`` (those with no rows skipped), all panels on one x and y
+    range. Accepts the agreement table (the ratio is computed) or the output
+    of :func:`compute_distance_tss_agreement_ratio`.
+
+    Drawing all eight methods in one panel would stack the individual and
+    joint curves of a caller on top of each other; a row per kind keeps four
+    curves per panel, and a caller's two curves sit one above the other in
+    the same column. Each panel also draws the other row's models faded to
+    ``background_alpha`` behind its own (None to leave them out). Distance
+    tick labels only under the bottom row. The legend goes below, a column
+    per caller with its individual model over its joint one, matching the
+    rows.
 
     ``panel_size`` is the size of one panel at print size; the figure is
     capped at FULL_WIDTH, the panels narrowing to fit, then widened
     ``width_scale`` times - above 1 the figure is wider than the page, and
-    its text shrinks below the print sizes when it is scaled to fit. The legend goes below
-    the row, in columns, rather than in a column of its own on the right,
-    which would take a fifth of the page from the panels.
-
-    ``models`` = "individual" or "joint" draws only those methods. The default
-    y range still spans all methods, so individual and joint figures share a
-    scale and can be compared directly.
+    its text shrinks below the print sizes when it is scaled to fit.
     """
-    methods = _distance_tss_ratio_methods(models)
     if "Log10Ratio" not in df_results.columns:
         df_results = compute_distance_tss_agreement_ratio(df_results)
     labels = list(distance_labels)
@@ -2374,30 +2383,55 @@ def plot_distance_tss_agreement_ratio_groups(df_results, groups,
     df_sel = df_results[df_results["Group"].isin(groups)
                         & df_results["Method"].isin(DISTANCE_TSS_RATIO_METHODS)]
 
+    rows = ((False, "Individual models"), (True, "Joint models"))
     n = len(groups)
-    y_label_inches = 0.6
-    fig, axes = plt.subplots(1, n, figsize=(fig_width(panel_size[0] * n + y_label_inches) * width_scale,
-                                            panel_size[1]),
+    y_label_inches = 0.8
+    fig, axes = plt.subplots(len(rows), n,
+                             figsize=(fig_width(panel_size[0] * n + y_label_inches) * width_scale,
+                                      panel_size[1] * len(rows) + 0.9),
                              sharex=True, sharey=True, squeeze=False)
-    for ax, g in zip(axes[0], groups):
-        _draw_distance_tss_ratio(ax, df_sel[df_sel["Group"] == g], labels, methods)
-        ax.set_title(g, **TITLE_STYLE)
+    for r, (joint, row_label) in enumerate(rows):
+        methods = _distance_tss_ratio_methods(joint)
+        other = _distance_tss_ratio_methods(not joint)
+        for c, g in enumerate(groups):
+            ax = axes[r, c]
+            df_g = df_sel[df_sel["Group"] == g]
+            # The other row's models faded behind, for comparison in place
+            if background_alpha is not None:
+                _draw_distance_tss_ratio(ax, df_g, labels, other, background_alpha=background_alpha)
+            _draw_distance_tss_ratio(ax, df_g, labels, methods)
+            ax.set_xlabel("")
+            if r == 0:
+                ax.set_title(g, **TITLE_STYLE)
+        axes[r, 0].set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=AXIS_FONTSIZE)
+        # Row label on the right, as the family titles over the columns
+        axes[r, -1].annotate(row_label, xy=(1.04, 0.5), xycoords="axes fraction",
+                             rotation=-90, ha="left", va="center", **TITLE_STYLE)
     axes[0, 0].set_ylim(*(ylim or _distance_tss_log10_ylim(df_sel["Log10Ratio"])))
-    for ax in axes[0]:
+    for ax in axes.flat:
         _shade_distance_tss_ratio(ax)
-    axes[0, 0].set_ylabel("log10(Between-sample /\nReplicate agreement)", fontsize=AXIS_FONTSIZE)
-    if n > 1:
-        _distance_tss_narrow_panels(fig, axes)
+        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
+    for ax in axes[-1]:
+        plt.setp(ax.get_xticklabels(), rotation=90, ha="center")
+    fig.supxlabel("Distance to Nearest TSS", fontsize=AXIS_FONTSIZE)
     if title:
         fig.suptitle(title, **TITLE_STYLE)
-    plt.tight_layout()
-    handles = axes[0, -1].get_legend_handles_labels()[0]
+    plt.tight_layout(h_pad=0.6, w_pad=0.4)
+
+    # One column per caller: individual model over its joint one, then the
+    # two sides of the 0 line. Legend columns are filled top to bottom.
+    by_label = {}
+    for ax in axes[:, -1]:
+        for h, lab in zip(*ax.get_legend_handles_labels()):
+            by_label.setdefault(lab, h)
+    handles = [by_label[utils.display_name(m)] for m in DISTANCE_TSS_RATIO_METHODS
+               if utils.display_name(m) in by_label]
     if handles:
-        # Below the figure, which savefig's tight bounding box takes in; a
-        # column is about 1.4 in wide, so a narrow row of panels gets fewer
-        fig.legend(handles=handles + _distance_tss_ratio_side_handles(),
-                   loc="upper center", bbox_to_anchor=(0.5, 0),
-                   ncol=max(1, min(4, int(fig.get_figwidth() // 1.5))),
+        side = _distance_tss_ratio_side_handles()
+        # Between-sample = replicate line, then the two shaded sides
+        handles = handles + [side[1], side[0], side[2]]
+        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0),
+                   ncol=(len(handles) + 1) // 2,
                    fontsize=LEGEND_FONTSIZE, frameon=False)
     if out_path:
         save_fig(fig, out_path)

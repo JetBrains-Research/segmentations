@@ -932,41 +932,38 @@ def test_distance_tss_agreement_ratio(tmp_path):
 
 
 def test_distance_tss_agreement_ratio_groups(tmp_path):
-    """1 x n family panels share the y axis; groups without rows are skipped."""
+    """A row of individual and a row of joint models over a column per family,
+    on one y range; groups without rows are skipped. Each panel draws its own
+    row's models on top, the other row's faded behind and out of the legend."""
     labels = list(analyze.DISTANCE_TSS_LABELS)
     rows = []
     for g, between in (("Promoter", 0.4), ("Enhancer", 0.08)):
-        for lbl in labels:
-            for t, v in (("Replicate", 0.8), ("Between", between)):
-                rows.append({"Dataset": "encode", "Group": g, "Method": utils.KMEANS_OMNI,
-                             "Type": t, "Distance": lbl, "Agreement": v})
+        for m, scale in ((utils.KMEANS_OMNI, 1.0), (utils.JOINT_KMEANS_OMNI, 0.5)):
+            for lbl in labels:
+                for t, v in (("Replicate", 0.8), ("Between", between * scale)):
+                    rows.append({"Dataset": "encode", "Group": g, "Method": m,
+                                 "Type": t, "Distance": lbl, "Agreement": v})
     df = pd.DataFrame(rows)
     out = tmp_path / "groups.pdf"
-    fig = analyze.plot_distance_tss_agreement_ratio_groups(df, ["Promoter", "Missing", "Enhancer"], out_path=str(out))
+    fig = analyze.plot_distance_tss_agreement_ratio_groups(
+        df, ["Promoter", "Missing", "Enhancer"], out_path=str(out))
     assert out.exists()
-    axes = fig.axes
-    assert [ax.get_title() for ax in axes] == ["Promoter", "Enhancer"]
-    assert axes[0].get_ylim() == axes[1].get_ylim()
-    curve = [l for l in axes[1].get_lines() if len(l.get_xdata()) == len(labels)][0]
-    assert np.allclose(curve.get_ydata(), np.log10(0.1))
+    axes = np.array(fig.axes).reshape(2, 2)
+    assert [ax.get_title() for ax in axes[0]] == ["Promoter", "Enhancer"]
+    assert len({ax.get_ylim() for ax in axes.flat}) == 1
+
+    def curves(ax):
+        return [l for l in ax.get_lines() if len(l.get_xdata()) == len(labels)]
+
+    for r, (own, other) in enumerate(((utils.KMEANS_OMNI, utils.JOINT_KMEANS_OMNI),
+                                      (utils.JOINT_KMEANS_OMNI, utils.KMEANS_OMNI))):
+        _, leg = axes[r, 1].get_legend_handles_labels()
+        assert leg == [utils.display_name(own)]
+        faded, drawn = curves(axes[r, 1])
+        assert faded.get_alpha() == 0.1 and drawn.get_alpha() is None
+    joint_enhancer = curves(axes[1, 1])[-1]
+    assert np.allclose(joint_enhancer.get_ydata(), np.log10(0.05))
+
+    fig = analyze.plot_distance_tss_agreement_ratio_groups(df, ["Promoter"], background_alpha=None)
+    assert all(len(curves(ax)) == 1 for ax in fig.axes)
     assert analyze.plot_distance_tss_agreement_ratio_groups(df, ["Missing"]) is None
-
-
-def test_distance_tss_agreement_ratio_groups_models(tmp_path):
-    """Individual / joint split draws only those methods on a shared y range."""
-    labels = list(analyze.DISTANCE_TSS_LABELS)
-    rows = []
-    for m, between in ((utils.KMEANS_OMNI, 0.4), (utils.JOINT_KMEANS_OMNI, 0.08)):
-        for lbl in labels:
-            for t, v in (("Replicate", 0.8), ("Between", between)):
-                rows.append({"Dataset": "encode", "Group": "Promoter", "Method": m,
-                             "Type": t, "Distance": lbl, "Agreement": v})
-    df = pd.DataFrame(rows)
-    figs = {k: analyze.plot_distance_tss_agreement_ratio_groups(df, ["Promoter"], models=k)
-            for k in ("individual", "joint")}
-    for k, m in (("individual", utils.KMEANS_OMNI), ("joint", utils.JOINT_KMEANS_OMNI)):
-        _, leg = figs[k].axes[0].get_legend_handles_labels()
-        assert leg == [utils.display_name(m)]
-    assert figs["individual"].axes[0].get_ylim() == figs["joint"].axes[0].get_ylim()
-    with pytest.raises(ValueError):
-        analyze.plot_distance_tss_agreement_ratio_groups(df, ["Promoter"], models="both")
