@@ -23,7 +23,7 @@ import seaborn as sns
 
 sys.path.insert(0, os.path.dirname(__file__))
 import utils
-from utils import (save_fig, fig_width, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE,
+from utils import (save_fig, fig_width, TITLE_STYLE, AXIS_FONTSIZE,
                    TICK_FONTSIZE, LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE,
                    LABEL_FONTSIZE, ANNOTATION_FONTSIZE, HALF_WIDTH)
 
@@ -1004,22 +1004,12 @@ def plot_segment_lengths(segs, outdir):
         lengths[name].append(e - s)
     states = sorted(lengths, key=_natural_sort_key)
     means = [np.mean(lengths[s]) for s in states]
-    
     df = pd.DataFrame({"state": states, "mean_length": means})
-
-    fig, ax = plt.subplots(figsize=(fig_width(max(2, 0.15 * len(states))), 2.1))
-    sns.barplot(data=df, x="state", y="mean_length", ax=ax, color="skyblue",
-                **BAR_STYLE)
-    
-    ax.set_xticks(range(len(states)))
-    ax.set_xticklabels(states, rotation=90, fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_title("Average segment length per state", **TITLE_STYLE)
-    ax.set_xlabel("State", fontsize=AXIS_FONTSIZE)
-    ax.set_ylabel("Length (bp)", fontsize=AXIS_FONTSIZE)
-    ax.grid(axis="y", alpha=0.3)
-    
-    save_fig(fig, os.path.join(outdir, "segment_length.pdf"))
+    # One precomputed mean per state: no points.
+    utils.bar_plot(df, x="state", y="mean_length", order=states, color="skyblue",
+                   points=False, title="Average segment length per state",
+                   xlabel="State", ylabel="Length (bp)",
+                   path=os.path.join(outdir, "segment_length.pdf"))
 
 
 MARKS_ORDER = ["H3K4me3", "H3K27ac", "H3K4me1", "H3K36me3", "H3K9me3", "H3K27me3"]

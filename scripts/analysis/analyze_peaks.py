@@ -22,9 +22,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from utils import (BIN_COLORS, CHROMHMM_BIN, PEAKS_BIN, save_fig, BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE,
+from utils import (BIN_COLORS, CHROMHMM_BIN, PEAKS_BIN, save_fig, bar_plot, TITLE_STYLE, AXIS_FONTSIZE,
                    TICK_FONTSIZE, LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE,
-                   HALF_WIDTH, fig_width, set_style)
+                   HALF_WIDTH, set_style)
 
 set_style()
 
@@ -165,26 +165,13 @@ METHOD_ORDER = ["HOMER", "MACS2", "ChromHMM", "OmniPeak"]
 
 
 def _bar_plot(df, value_col, ylabel, title, outpath):
-    marks = sorted(df["mark"].unique())
+    """Bars of *value_col* per mark, one per peak caller: one precomputed
+    value per bar, so no points."""
     methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
-    
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(marks) * 0.4)), 2.1))
-    
-    sns.barplot(data=df, x="mark", y=value_col, hue="method",
-                order=marks, hue_order=methods, palette=PALETTE,
-                ax=ax, **BAR_STYLE)
-
-    ax.set_xticks(range(len(marks)))
-    ax.set_xticklabels(marks, rotation=30, ha="right", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-    ax.set_title(title, **TITLE_STYLE)
-    ax.grid(axis="y", alpha=0.3)
-    # Outside the axes: at print size it would cover the bars
-    ax.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0)
-
-    save_fig(fig, outpath)
+    bar_plot(df, x="mark", y=value_col, order=sorted(df["mark"].unique()),
+             hue="method", hue_order=methods, palette=PALETTE, points=False,
+             title=title, ylabel=ylabel, legend=True, legend_title="Method",
+             path=outpath)
 
 
 def run_analyze_peaks(ds, cell, marks, outdir, omni_bin=PEAKS_BIN, chromhmm_bin=CHROMHMM_BIN):

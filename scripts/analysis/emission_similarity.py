@@ -22,16 +22,10 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import matplotlib
-import seaborn as sns
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
-from utils import (METHOD_ORDER, DISPLAY_NAMES, scatter_points, strip_points,
-                   save_fig, fig_width, STRIP_SIZE, BAR_STYLE, TITLE_STYLE,
-                   AXIS_FONTSIZE, TICK_FONTSIZE,
-                   LEGEND_FONTSIZE, LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE,
-                   set_style)
+from utils import METHOD_ORDER, bar_plot, save_fig, set_style
 
 set_style()
 
@@ -148,77 +142,57 @@ def collect_records(datasets, analysis_dirs, methods):
     return pd.DataFrame(records)
 
 
-def _grouped_bars(ax, methods, df_slice, y_col, err_col, points_col=None):
-    """Grouped bars (bin/bw hue) for the methods list on *ax*.
+def _mean_std(vals):
+    """Mean +- population std of *vals*: the std_sim / std_gini of the records,
+    as a seaborn errorbar."""
+    mean, std = np.mean(vals), np.std(vals)
+    return mean - std, mean + std
 
-    points_col : column holding the raw observations behind each mean, which
-        are scattered on top of the bars.
+
+def _grouped_bars(methods, df_slice, points_col, ylabel, title, xlabel, outpath):
+    """Grouped bars (bin/bw hue) for the methods list, written to *outpath*.
+
+    points_col : column holding the raw observations behind each mean; a bar
+        is their mean +- std, with the observations on top.
     """
-    n = len(methods)
-    width = 0.35
-    offsets = {"bin": -width / 2, "bw": width / 2}
-    x = np.arange(n)
-
-    for etype in EMISSION_TYPES:
-        means, errs, points = [], [], []
-        for method in methods:
-            row = df_slice[
-                (df_slice["method"] == method) &
-                (df_slice["emission_type"] == etype)
-            ]
-            means.append(float(row[y_col].iloc[0]) if not row.empty else np.nan)
-            errs.append(float(row[err_col].iloc[0]) if not row.empty else np.nan)
-            points.append(row[points_col].iloc[0]
-                          if points_col and not row.empty else [])
-
-        means, errs = np.array(means), np.array(errs)
-        ax.bar(x + offsets[etype], np.nan_to_num(means),
-               width=width * 0.9, color=EMISSION_COLORS[etype],
-               label=EMISSION_LABELS[etype], edgecolor=BAR_STYLE["edgecolor"], linewidth=BAR_STYLE["linewidth"])
-        valid = ~np.isnan(means) & ~np.isnan(errs)
-        if valid.any():
-            ax.errorbar(x[valid] + offsets[etype], means[valid],
-                        yerr=errs[valid], fmt="none", color="black",
-                        capsize=1.5, linewidth=BAR_STYLE["err_kws"]["linewidth"])
-        for xi, vals in zip(x, points):
-            scatter_points(ax, xi + offsets[etype], vals,
-                           jitter=width * 0.3, size=3)
-
-    ax.set_xticks(x)
-    ax.set_xticklabels([DISPLAY_NAMES.get(m, m) for m in methods],
-                       rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-    ax.legend(fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0)
+    rows = []
+    for method in methods:
+        for etype in EMISSION_TYPES:
+            row = df_slice[(df_slice["method"] == method) &
+                           (df_slice["emission_type"] == etype)]
+            if row.empty:
+                continue
+            vals = np.asarray(row[points_col].iloc[0], dtype=float)
+            rows += [{"method": method, "emission": EMISSION_LABELS[etype], "value": v}
+                     for v in vals[np.isfinite(vals)]]
+    if not rows:
+        print(f"  skipping {outpath}: no data")
+        return
+    hue_order = [EMISSION_LABELS[e] for e in EMISSION_TYPES]
+    ax = bar_plot(pd.DataFrame(rows), x="method", y="value", order=methods,
+                  hue="emission", hue_order=hue_order,
+                  palette={EMISSION_LABELS[e]: EMISSION_COLORS[e] for e in EMISSION_TYPES},
+                  xticklabels="display", errorbar=_mean_std, title=title,
+                  xlabel=xlabel, ylabel=ylabel, legend=True, legend_title=None)
+    ax.xaxis.label.set_color("grey")
+    save_fig(ax.figure, outpath)
 
 
-def _label_and_save(fig, ax, ylabel, title, xlabel, outpath):
-    ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-    ax.set_title(title, **TITLE_STYLE)
-    ax.set_xlabel(xlabel, fontsize=AXIS_FONTSIZE, color="grey")
-    save_fig(fig, outpath)
-
-
-def _plot_per_dataset(df_ds, dataset, y_col, err_col, points_col, ylabel,
-                      title_metric, title_note, xlabel_note, outpath):
+def _plot_per_dataset(df_ds, dataset, points_col, ylabel, title_metric, outpath,
+                      title_note=None, xlabel_note=None):
     methods = [m for m in METHODS_POOLED if m in df_ds["method"].values]
     if not methods:
         print(f"  skipping {outpath}: no data")
         return
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(methods) * 0.45)), 2.7))
-    _grouped_bars(ax, methods, df_ds, y_col, err_col, points_col=points_col)
-    _label_and_save(fig, ax,
-                    ylabel=ylabel,
-                    title=f"{title_metric} — {dataset}\n({title_note})",
-                    xlabel=xlabel_note,
-                    outpath=outpath)
+    title = f"{title_metric} — {dataset}" + (f"\n({title_note})" if title_note else "")
+    _grouped_bars(methods, df_ds, points_col, ylabel=ylabel, title=title,
+                  xlabel=xlabel_note, outpath=outpath)
 
 
 def plot_gini_per_dataset(df_ds, dataset, outpath):
     _plot_per_dataset(
         df_ds, dataset,
-        y_col="mean_gini", err_col="std_gini", points_col="ginis",
+        points_col="ginis",
         ylabel="Mean Gini index\n(across states)",
         title_metric="State emission Gini index",
         # title_note="higher = signal concentrated in fewer marks = more specific state",
@@ -255,13 +229,10 @@ def _plot_summary(df, datasets, y_col, std_col, ylabel,
     if df_agg.empty:
         return
     n_ds = df[df["method"].isin(methods)]["dataset"].nunique()
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(methods) * 0.45)), 2.7))
-    _grouped_bars(ax, methods, df_agg, y_col, std_col, points_col="points")
-    _label_and_save(fig, ax,
-                    ylabel=ylabel,
-                    title=f"{title_metric} — all datasets\n({title_note}; n={n_ds})",
-                    xlabel=f"mean ± std across {n_ds} datasets (points: individual datasets)",
-                    outpath=outpath)
+    _grouped_bars(methods, df_agg, "points", ylabel=ylabel,
+                  title=f"{title_metric} — all datasets\n({title_note}; n={n_ds})",
+                  xlabel=f"mean ± std across {n_ds} datasets (points: individual datasets)",
+                  outpath=outpath)
 
 
 def plot_gini_summary(df, datasets, outpath):
@@ -430,38 +401,15 @@ def plot_out_binem(df, methods, outfile, cross_assay=False):
         print(f"  skipping {outfile}: no data", file=sys.stderr)
         return
 
-    plot_df = df.copy()
-    plot_df["Method"] = plot_df["method"].map(lambda m: DISPLAY_NAMES.get(m, m))
-    method_labels = [DISPLAY_NAMES.get(m, m) for m in methods
-                     if DISPLAY_NAMES.get(m, m) in plot_df["Method"].values]
-
-    n_methods = len(method_labels)
-    n_pairs = int(plot_df.groupby("method").size().max()) if not plot_df.empty else 0
-
-    fig, ax = plt.subplots(figsize=(fig_width(max(4, n_methods * 0.7 + 1)), 2.8))
-    sns.barplot(
-        data=plot_df, x="Method", y="mean_sim",
-        order=method_labels,
-        color="#5B8DB8",
-        estimator="mean", ax=ax, **{**BAR_STYLE, "errorbar": "sd"},
-    )
-    strip_points(ax, data=plot_df, x="Method", y="mean_sim",
-                 order=method_labels, dodge=False, size=STRIP_SIZE)
-    ax.set_xlabel("")
-    ax.set_ylabel("Mean cosine similarity\n(matched states)", fontsize=AXIS_FONTSIZE)
-    ax.set_ylim(0, 1)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
+    order = [m for m in methods if m in df["method"].values]
+    n_methods = len(order)
+    n_pairs = int(df.groupby("method").size().max())
     pair_note = " — ChIP↔Mint-ChIP pairs" if cross_assay else ""
-    ax.set_title(
-        f"Inter-dataset binarized emission similarity{pair_note}\n"
-        f"({n_methods} methods, {n_pairs} dataset pairs per method)",
-        **TITLE_STYLE
-    )
-    # 45 degrees, anchored at the bar: at 30 the long method names overlap
-    plt.setp(ax.get_xticklabels(), rotation=45, ha="right",
-             rotation_mode="anchor", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    save_fig(fig, outfile)
+    bar_plot(df, x="method", y="mean_sim", order=order, color="#5B8DB8",
+             xticklabels="display", errorbar="sd", ylim=(0, 1),
+             title=f"Inter-dataset binarized emission similarity{pair_note}\n"
+                   f"({n_methods} methods, {n_pairs} dataset pairs per method)",
+             ylabel="Mean cosine similarity\n(matched states)", path=outfile)
 
 
 def run_emission_similarity(datasets, analysis_dirs, outdir, methods=None,

@@ -34,7 +34,7 @@ from utils import seg_label as _seg_label, is_replicate as _is_replicate, \
                    method_color, save_fig, fig_width, \
                    JACCARD, KAPPA, \
                    JACCARD_DISPLAY, KAPPA_DISPLAY, \
-                   BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE, \
+                   TITLE_STYLE, TICK_FONTSIZE, LEGEND_FONTSIZE, \
                    LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE, ANNOTATION_FONTSIZE
 
 utils.set_style()
@@ -115,23 +115,15 @@ def _save_entropy_summary(results, outdir):
     df.to_csv(summary_path, sep="\t", index=False, float_format="%.4f")
     print(f"  saved {summary_path}")
 
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(df) * 0.4)), 2.6))
-
     styles = [_get_method_style(l) for l in df["segmentation"]]
-    display_names = [s[0] for s in styles]
-    colors = [s[1] for s in styles]
-    
-    sns.barplot(data=df, x="segmentation", y="total_entropy", ax=ax,
-                palette={l: c for l, c in zip(df["segmentation"], colors)},
-                hue="segmentation", dodge=False,
-                **BAR_STYLE)
-    
-    ax.set_xticks(range(len(df)))
-    ax.set_xticklabels(display_names, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel("Total transition matrix\nentropy (bits)", fontsize=AXIS_FONTSIZE)
-    ax.set_title("Transition matrix entropy comparison", **TITLE_STYLE)
-    ax.grid(axis="y", alpha=0.3)
+    # One precomputed value per segmentation: no points.
+    ax = utils.bar_plot(
+        df, x="segmentation", y="total_entropy", order=list(df["segmentation"]),
+        palette={l: s[1] for l, s in zip(df["segmentation"], styles)},
+        xticklabels=[s[0] for s in styles], points=False,
+        title="Transition matrix entropy comparison",
+        ylabel="Total transition matrix\nentropy (bits)")
+    fig = ax.figure
 
     _upright_value_room(ax)
     yrange = ax.get_ylim()[1] - ax.get_ylim()[0]
@@ -461,8 +453,6 @@ def compute_segment_stats(segs):
 
 def _plot_segment_stats(df, outdir):
     """Bar charts for each segment stats metric."""
-    x = np.arange(len(df))
-    xlabels = df["segmentation"]
     for col, title, ylabel in [
         ("n_states",      "Total number of states",   "Count"),
         ("n_segments",    "Total number of segments", "Count"),
@@ -473,21 +463,16 @@ def _plot_segment_stats(df, outdir):
     ]:
         if col not in df.columns:
             continue
-        fig, ax = plt.subplots(figsize=(fig_width(max(3, len(df) * 0.4)), 2.4))
         vals = df[col].values
-        ax.bar(x, vals, color="#4878CF", edgecolor="white", linewidth=0.5)
-        ax.set_xticks(x)
-        ax.set_xticklabels(xlabels, rotation=55, ha="right", fontsize=TICK_FONTSIZE)
-        ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-        ax.set_title(title, **TITLE_STYLE)
-        ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-        ax.grid(axis="y", alpha=0.3)
+        # One precomputed value per segmentation: no points.
+        ax = utils.bar_plot(df, x="segmentation", y=col, order=list(df["segmentation"]),
+                            color="#4878CF", points=False, title=title, ylabel=ylabel)
         _upright_value_room(ax, headroom=0.35)
         for i, v in enumerate(vals):
             fmt = f"{v:.0f}" if v == int(v) else f"{v:.1f}"
             ax.text(i, v + (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.01,
                     fmt, ha="center", va="bottom", rotation=90, fontsize=LABEL_FONTSIZE)
-        save_fig(fig, os.path.join(outdir, f"{col}.pdf"), bbox_inches=None)
+        save_fig(ax.figure, os.path.join(outdir, f"{col}.pdf"))
 
 
 def run_segment_stats(seg_paths, outdir, analysis_dir=None):

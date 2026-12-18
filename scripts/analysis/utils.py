@@ -929,7 +929,7 @@ def group_xticks(ax, order, labels=None, key=None, rotation=45, fontsize=None,
 
 
 def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
-          bar_kwargs, point_data=None):
+          bar_kwargs, point_data=None, joint=None):
     """One sns.barplot in the shared style, with its points and hatching.
 
     Bars are dodged when *hue* names a second variable; without it the colour
@@ -945,11 +945,12 @@ def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
     sns.barplot(data=data, x=x, y=y, hue=plot_hue, order=order,
                 hue_order=plot_order, palette=palette if plot_hue else None,
                 color=color, dodge=dodge, legend=dodge, ax=ax, **style)
-    strip_points(ax, data=data if point_data is None else point_data, x=x, y=y,
-                 **({"hue": hue, "hue_order": hue_order} if dodge else {}),
-                 order=order, dodge=dodge, **(points or {"size": STRIP_SIZE}))
+    if points is not False:
+        strip_points(ax, data=data if point_data is None else point_data, x=x, y=y,
+                     **({"hue": hue, "hue_order": hue_order} if dodge else {}),
+                     order=order, dodge=dodge, **(points or {"size": STRIP_SIZE}))
     if hatch == "joint":
-        hatch_joint(ax, plot_order or order)
+        hatch_joint(ax, plot_order or order, joint=joint or is_joint)
     elif hatch == "all":
         hatch_all(ax)
 
@@ -1030,6 +1031,27 @@ def widen_groups(ax, width):
             collection.set_offsets(offsets)
 
 
+# Entries of one legend column beside a bar chart: a longer legend wraps into
+# more columns, where one would stand far taller than the PANEL_AXES_HEIGHT
+# plot box and leave the layout nothing to fit.
+LEGEND_MAX_ROWS = 12
+# The state legend of a stacked chart - one entry per state, 15-30 of them, in
+# a single column at the top right of the axes - is set smaller and tighter
+# than the other legends, the rows almost touching: at their size it stood
+# twice as tall as the plot box. This is the smallest text of the figures;
+# ~50% off the height the legend had at the size of the others.
+STACKED_LEGEND_FONTSIZE = 4.5
+STACKED_LEGEND_TITLE_FONTSIZE = 5
+STACKED_LEGEND_STYLE = dict(labelspacing=0.05, handlelength=1.0, handleheight=0.6,
+                            handletextpad=0.4, borderpad=0.25)
+
+
+def legend_ncols(n_entries, max_rows=LEGEND_MAX_ROWS):
+    """Columns of a legend of *n_entries* beside a bar chart."""
+    return max(1, -(-int(n_entries) // max_rows))
+
+
+
 def _bar_legend(ax, levels, legend, title, kwargs):
     """Restyle the barplot legend outside the axes, or drop it."""
     if not legend:
@@ -1037,7 +1059,8 @@ def _bar_legend(ax, levels, legend, title, kwargs):
             ax.get_legend().remove()
         return
     opts = dict(title=title, fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-                bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
+                bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0,
+                ncols=legend_ncols(len(levels)))
     opts.update(kwargs or {})
     labels = [display_name(level) for level in levels]
     # One bar of every group as the handle, so the swatch is the patch itself -
@@ -1072,7 +1095,9 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
              ylabel=None, xticklabels=None, rotation=45, tick_fontsize=TICK_FONTSIZE,
              ylim=None, log=False, labels=None, label_fontsize=LABEL_FONTSIZE, hatch="joint",
              legend=False, legend_title="Method", legend_kwargs=None, points=None,
-             point_data=None, gaps=True, group_width=None, path=None, **bar_kwargs):
+             point_data=None, gaps=True, group_width=None, joint=None, width_scale=1.0,
+             path=None,
+             **bar_kwargs):
     """Bar chart of *y* per *x* level, mean +- SE with the observations on top.
 
     *order* fixes the x levels (defaults to their order of appearance) and
@@ -1081,14 +1106,19 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     labels - "display" or "group" for display_name() of *order*. *labels* is a format
     string for the per-bar mean, which only makes sense without a *hue*, where
     one bar is one group of values. *hatch* is "joint" for hatch_joint(), "all"
-    for hatch_all(), None for neither, and *points* overrides the
-    strip_points() keywords. *point_data* draws the points off a frame of its
+    for hatch_all(), None for neither - with "joint", *joint* is the predicate
+    on a level that picks the hatched bars, is_joint() by default - and
+    *points* overrides the
+    strip_points() keywords - False for no points, a chart of one precomputed
+    value per bar. *point_data* draws the points off a frame of its
     own - a subsample of *data*, where a bar holds too many observations to
     show all of them; the bars stay the mean over *data*. *gaps* False centres
     the dodged bars of an x level missing some hue levels, close_gaps().
     *group_width* spreads the dodged bars of an x level over that share of a
     tick instead of seaborn's 0.8, widen_groups(), narrowing the gaps between
-    the x levels. Extra keywords go to sns.barplot().
+    the x levels. *width_scale* draws the bars that many times as wide as
+    fit_bar_widths() makes them on every other chart, and the chart with them -
+    below 1 for a narrower figure. Extra keywords go to sns.barplot().
 
     Writes the figure to *path* and closes it, or returns the axes when *path*
     is None; pass *ax* to draw into an existing figure instead.
@@ -1098,9 +1128,11 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     fig = None
     if ax is None:
         fig, ax = plt.subplots(figsize=figsize)
+    mark_panel(ax)
+    widen_bars(ax, width_scale, scale=width_scale)
 
     _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
-          bar_kwargs, point_data=point_data)
+          bar_kwargs, point_data=point_data, joint=joint)
     if not gaps and hue is not None and hue != x:
         close_gaps(ax, len(hue_order or pd.unique(data[hue])))
     if group_width is not None and hue is not None and hue != x:
@@ -1113,7 +1145,8 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
         ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
     ax.set_xticks(range(len(order)))
     ax.set_xticklabels(_xticklabels(order, xticklabels), rotation=rotation,
-                       ha="right" if rotation else "center", fontsize=tick_fontsize)
+                       ha="right" if rotation % 180 not in (0, 90) else "center",
+                       fontsize=tick_fontsize)
     ax.tick_params(axis="y", labelsize=tick_fontsize)
     if log and (pd.to_numeric(data[y], errors="coerce") > 0).any():
         ax.set_yscale("log")
@@ -1154,13 +1187,14 @@ def break_marks(ax_top, ax_bot, size=6):
 def broken_bar_plot(data, x, y, order, break_low=0.20, break_high=0.40, top=1.02,
                     height_ratios=(1, 4), figsize=(6, 3), title=None, xlabel=None,
                     ylabel=None, xticklabels=None, rotation=45,
-                    tick_fontsize=TICK_FONTSIZE, path=None, **kwargs):
+                    tick_fontsize=TICK_FONTSIZE, width_scale=1.0, path=None, **kwargs):
     """bar_plot() with the y axis broken between *break_low* and *break_high*.
 
     What the state composition plots need: the Quiescent state covers more than
     half of the genome, and on a shared 0..1 axis it flattens every other state
     to nothing. The two axes hold the same bars over the two y ranges, and the
     break is marked by the hidden inner spines plus a pair of diagonals.
+    *width_scale* is that of bar_plot().
     """
     fig, (ax_top, ax_bot) = plt.subplots(
         2, 1, sharex=True, figsize=figsize,
@@ -1177,7 +1211,8 @@ def broken_bar_plot(data, x, y, order, break_low=0.20, break_high=0.40, top=1.02
     ax_bot.spines["top"].set_visible(False)
     ax_top.tick_params(axis="x", bottom=False)
     for ax in (ax_top, ax_bot):
-        widen_bars(ax)
+        widen_bars(ax, COMPOSITION_WIDEN * width_scale, scale=width_scale)
+        mark_panel(ax, box=id(ax_bot))
     break_marks(ax_top, ax_bot)
 
     if title:
@@ -1196,25 +1231,36 @@ def broken_bar_plot(data, x, y, order, break_low=0.20, break_high=0.40, top=1.02
 def stacked_bar_plot(pivot, colors=None, figsize=(FULL_WIDTH, 3), width=0.8, title=None,
                      xlabel=None, ylabel=None, xticklabels=None, rotation=90,
                      tick_fontsize=TICK_FONTSIZE, legend_title="State",
-                     legend_fontsize=LEGEND_FONTSIZE, path=None):
+                     legend_fontsize=STACKED_LEGEND_FONTSIZE, legend=True, ax=None,
+                     width_scale=1.0, path=None):
     """Stacked bars of a fraction table, with the row totals outlined.
 
     *pivot* is indexed by the bars (dataset or method) and its columns are the
     components, stacked in column order and coloured by *colors*. The outline
     of the row sums is what shows how much of the genome a segmentation covers
     at all, which the stack alone hides. *xticklabels* takes the same forms as
-    in bar_plot(), "group" included.
+    in bar_plot(), "group" included, and *width_scale* that of bar_plot().
+    Pass *ax* to draw into an existing
+    figure, *legend* False to leave the components unlabelled there.
     """
-    fig, ax = plt.subplots(figsize=figsize)
-    widen_bars(ax)
+    fig = None
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize)
+    widen_bars(ax, COMPOSITION_WIDEN * width_scale, scale=width_scale)
+    mark_panel(ax)
     pivot.plot(kind="bar", stacked=True, ax=ax, width=width, color=colors, linewidth=0)
     # Drawn after the stack so ax.legend() below picks up the components only.
     pivot.sum(axis=1).plot(kind="bar", ax=ax, width=width, facecolor="none",
                            edgecolor=BAR_STYLE["edgecolor"], linewidth=BAR_STYLE["linewidth"], legend=False)
     if title:
         ax.set_title(title, **TITLE_STYLE)
-    ax.legend(title=legend_title, fontsize=legend_fontsize, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.01, 1), loc="upper left")
+    if legend:
+        ax.legend(title=legend_title, fontsize=legend_fontsize,
+                  title_fontsize=STACKED_LEGEND_TITLE_FONTSIZE,
+                  bbox_to_anchor=(1.01, 1), loc="upper left",
+                  **STACKED_LEGEND_STYLE)
+    elif ax.get_legend() is not None:
+        ax.get_legend().remove()
     ax.set_xlabel(xlabel or "", fontsize=AXIS_FONTSIZE)
     ax.set_ylabel(ylabel or "", fontsize=AXIS_FONTSIZE)
     if xticklabels is not None:
@@ -1227,7 +1273,7 @@ def stacked_bar_plot(pivot, colors=None, figsize=(FULL_WIDTH, 3), width=0.8, tit
         ax.tick_params(axis="x", rotation=rotation, labelsize=tick_fontsize)
     ax.tick_params(axis="y", labelsize=tick_fontsize)
     ax.grid(axis="y", alpha=0.3)
-    if path is not None:
+    if path is not None and fig is not None:
         save_fig(fig, path)
         return None
     return ax
@@ -1246,20 +1292,24 @@ def sample_pairs(pairs, limit=1000, seed=42):
     return sorted(random.Random(seed).sample(pairs, limit))
 
 
-# A bar is BAR_INCHES[1] wide on a chart of up to BAR_FEW bars, narrowing as
-# (n / BAR_FEW) ** -BAR_SHRINK down to BAR_INCHES[0] for the busiest ones: a
-# 4-bar and a 40-bar chart stay within 2.3x of each other in bar width
-# instead of the 10x a fixed figure width gives. Bars dodged into touching
-# clusters are sized by cluster instead: a cluster of k bars is as wide as
-# sqrt(k) lone bars of a chart with that many clusters, so its bars get
-# thinner, down to BAR_CLUSTER_INCHES, and the clusters stay close together.
+# A lone bar is BAR_INCHES[1] wide on a chart of up to BAR_FEW bars, narrowing
+# as (n / BAR_FEW) ** -BAR_SHRINK down to BAR_INCHES[0] for the busiest ones:
+# a 4-bar and a 40-bar chart stay within 1.9x of each other in bar width
+# instead of the 10x a fixed figure width gives, and a chart of a few bars
+# does not draw them much wider than a packed one. Bars dodged into touching
+# clusters are sized by cluster instead, off the wider curve of
+# BAR_CLUSTER_BASE (top width, shrink): a cluster of k bars is as wide as
+# sqrt(k) bars of that curve for a chart with that many clusters, so its bars
+# get thinner, down to BAR_CLUSTER_INCHES, and the clusters stay close
+# together.
 # An axes is never narrower than BAR_AXES_INCHES[0], padding the x range
 # around a lone bar instead, nor wider than BAR_AXES_INCHES[1], where the bars
 # of the widest charts get thinner - the cap keeps a figure, its labels and
 # legend included, within FULL_WIDTH at print size.
-BAR_INCHES = (0.11, 0.26)
+BAR_INCHES = (0.11, 0.21)
 BAR_FEW = 4
-BAR_SHRINK = 0.35
+BAR_SHRINK = 0.26
+BAR_CLUSTER_BASE = (0.26, 0.35)
 BAR_CLUSTER_INCHES = 0.05
 BAR_AXES_INCHES = (0.7, 5.6)
 # State composition charts, whose thin state slices need the room, are drawn
@@ -1270,9 +1320,12 @@ COMPOSITION_WIDEN = 1.3
 def bar_inches(n_bars, cluster=1):
     """Physical width of one bar on a chart of *n_bars* bars, dodged into
     clusters of *cluster* touching bars."""
-    low, high = BAR_INCHES
+    low = BAR_INCHES[0]
+    high, shrink = BAR_INCHES[1], BAR_SHRINK
+    if cluster > 1:
+        high, shrink = BAR_CLUSTER_BASE
     n_groups = -(-max(n_bars, 1) // max(cluster, 1))
-    inches = float(np.clip(high * (n_groups / BAR_FEW) ** -BAR_SHRINK, low, high))
+    inches = float(np.clip(high * (n_groups / BAR_FEW) ** -shrink, low, high))
     if cluster <= 1:
         return inches
     return max(inches / np.sqrt(cluster), BAR_CLUSTER_INCHES)
@@ -1301,9 +1354,16 @@ def _bar_geometry(ax):
     return len(centres), cluster, width
 
 
-def widen_bars(ax, factor=COMPOSITION_WIDEN):
-    """Have fit_bar_widths() draw the bars of *ax* *factor* times wider."""
+def widen_bars(ax, factor=COMPOSITION_WIDEN, scale=1.0):
+    """Have fit_bar_widths() draw the bars of *ax* *factor* times wider.
+
+    *scale* above 1 - the width_scale a chart was asked for - also raises the
+    caps on the width of the axes and of the figure by that factor: a chart of
+    so many bars that it sits at the caps, asked wider, gets wider instead of
+    staying put.
+    """
     ax._bar_widen = factor
+    ax._bar_cap = max(float(scale), 1.0)
     return ax
 
 
@@ -1320,6 +1380,23 @@ def _bar_axes(fig):
     return found
 
 
+# Space between two neighbouring horizontal x tick labels, in inches.
+TICK_LABEL_GAP = 0.1
+
+
+def _tick_label_inches(ax, renderer):
+    """Inches one x unit of *ax* needs for its horizontal tick labels not to
+    overlap: the widest label plus TICK_LABEL_GAP per unit tick spacing, or 0
+    when the labels are rotated, where they do not run into each other."""
+    labels = [label for label in ax.get_xticklabels() if label.get_text()]
+    if not labels or any(label.get_rotation() % 180 for label in labels):
+        return 0.0
+    ticks = sorted(ax.get_xticks())
+    step = min((b - a for a, b in zip(ticks, ticks[1:])), default=1.0) or 1.0
+    widest = max(label.get_window_extent(renderer).width for label in labels)
+    return (widest / ax.figure.dpi + TICK_LABEL_GAP) / step
+
+
 def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
     """Resize the width of *fig* so its bars come out bar_inches() wide.
 
@@ -1327,20 +1404,28 @@ def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
     inches, so the figure grows by what the bars lack; without it the axes keep
     their share of the figure, which scales instead. The figure does not grow
     past FULL_WIDTH (nor shrink below a width it was given above it), where
-    the bars get thinner. Every row of axes gets its bars at least that wide; an axes left wider than its bars need - a lone
-    bar, a row with fewer bars than the widest one - pads its x range.
+    the bars get thinner - both caps raised for a chart drawn with a
+    width_scale above 1, widen_bars(). Every row of axes gets its bars at least that wide,
+    and never narrower than its horizontal tick labels need side by side,
+    _tick_label_inches(), where the bars get wider; an axes left wider than
+    that - a lone bar, a row with fewer bars than the widest one - pads its x
+    range.
     """
     bars = _bar_axes(fig)
     if not bars:
         if tight:
             fig.tight_layout()
         return
+    renderer = fig.canvas.get_renderer()
 
     def need(ax):
         inches, width, _ = bars[ax]
         lo, hi = ax.get_xlim()
         low, high = BAR_AXES_INCHES
-        return float(np.clip(inches * (hi - lo) / width, low, high))
+        high *= getattr(ax, "_bar_cap", 1.0)
+        # Never so narrow that horizontal tick labels run into each other.
+        labels = _tick_label_inches(ax, renderer)
+        return float(np.clip(max(inches / width, labels) * (hi - lo), low, high))
 
     for _ in range(rounds):
         if tight:
@@ -1363,33 +1448,108 @@ def fit_bar_widths(fig, tight=True, rounds=8, tolerance=0.03):
         # file adds outside the figure (a legend beside the axes): the bars
         # get thinner instead.
         outside = fig.get_tightbbox(fig.canvas.get_renderer()).width - fig_width
-        width = min(width, max(fig_width, FULL_WIDTH - max(outside, 0.0)))
+        page = FULL_WIDTH * max(getattr(ax, "_bar_cap", 1.0) for ax in bars)
+        width = min(width, max(fig_width, page - max(outside, 0.0)))
         if abs(width - fig_width) < tolerance * fig_width:
             break
         fig.set_figwidth(width)
 
     fig_width = fig.get_figwidth()
-    for ax, (inches, width, _) in bars.items():
+    for ax in bars:
         have = ax.get_position().width * fig_width
         lo, hi = ax.get_xlim()
-        span = have * width / inches
+        span = (hi - lo) * have / need(ax)
         if span > (hi - lo) * (1 + tolerance):
             mid = (lo + hi) / 2
             ax.set_xlim(mid - span / 2, mid + span / 2)
 
 
-def save_fig(fig, path, tight=True, note=None, bar_width=True, **kwargs):
+# Height of the plot box of a bar chart, in inches. Every chart drawn by
+# bar_plot(), broken_bar_plot() or stacked_bar_plot() in a single row of
+# panels is saved with it, whatever surrounds the box - tick labels rotated
+# or not, a title, a legend - so any two bar charts line up side by side in a
+# figure panel; fit_axes_height() sizes the figure around it. The two axes of
+# a broken bar chart make one box together.
+PANEL_AXES_HEIGHT = 1.34
+
+
+def mark_panel(ax, box=None):
+    """Mark *ax* as the plot box of a bar chart, or part of the box *box* - any
+    hashable shared by the axes that make one box, the two halves of a broken
+    axis - for save_fig() to give it PANEL_AXES_HEIGHT."""
+    ax._panel_box = id(ax) if box is None else box
+    return ax
+
+
+def _panel_rows(fig):
+    """[(y0, y1)] in figure fractions of the bar chart boxes of *fig*, one per
+    row of boxes, top row first."""
+    boxes = {}
+    for ax in fig.axes:
+        box = getattr(ax, "_panel_box", None)
+        if box is None or not ax.get_visible():
+            continue
+        pos = ax.get_position()
+        y0, y1 = boxes.get(box, (pos.y0, pos.y1))
+        boxes[box] = (min(y0, pos.y0), max(y1, pos.y1))
+    rows = sorted({(round(y0, 4), round(y1, 4)) for y0, y1 in boxes.values()},
+                  key=lambda r: -r[1])
+    return rows
+
+
+def fit_axes_height(fig, height=PANEL_AXES_HEIGHT, tight=True, rounds=6, tolerance=0.005):
+    """Resize the height of *fig* so its plot box comes out *height* inches
+    tall: the bar chart box of mark_panel(), or else its tallest axes.
+
+    With *tight* the layout is re-run every round, whose margins stay put in
+    inches, so the figure changes by what the box lacks; without it the box
+    keeps its share of the figure, which scales instead.
+    """
+    if not fig.axes:
+        return
+    for _ in range(rounds):
+        if tight:
+            fig.tight_layout()
+        fig_height = fig.get_figheight()
+        rows = _panel_rows(fig)
+        share = (max(y1 - y0 for y0, y1 in rows) if rows
+                 else max(ax.get_position().height for ax in fig.axes))
+        have = share * fig_height
+        if abs(have - height) < tolerance * height:
+            break
+        fig.set_figheight(max(fig_height + height - have if tight
+                              else fig_height * height / have, height))
+
+
+def panel_height(fig):
+    """PANEL_AXES_HEIGHT for a figure whose bar chart boxes (mark_panel())
+    stand in a single row, else None: a grid of them keeps the height it was
+    given."""
+    return PANEL_AXES_HEIGHT if len(_panel_rows(fig)) == 1 else None
+
+
+def save_fig(fig, path, tight=True, note=None, bar_width=True, axes_height="auto", **kwargs):
     """Write *fig* to *path*, then close it and report the file.
 
     *tight* runs tight_layout() first — pass False for a figure that manages
     its own layout. A figure with vertical bars is resized by fit_bar_widths()
     unless *bar_width* is False, so a bar is about as wide on every chart.
-    Extra keywords go to fig.savefig().
+    *axes_height* fixes the height of the plot box in inches,
+    fit_axes_height(); "auto" is PANEL_AXES_HEIGHT for a single row of bar
+    charts drawn by the bar primitives, panel_height(), and None leaves the
+    height alone. Extra keywords go to fig.savefig().
     """
+    if axes_height == "auto":
+        axes_height = panel_height(fig)
+    if axes_height is not None:
+        fit_axes_height(fig, axes_height, tight=tight)
     if bar_width:
         fit_bar_widths(fig, tight=tight)
     elif tight:
         fig.tight_layout()
+    if axes_height is not None:
+        # The width the bars were given can move the layout a little.
+        fit_axes_height(fig, axes_height, tight=tight)
     kwargs.setdefault("bbox_inches", "tight")
     kwargs.setdefault("dpi", FIGURE_DPI)
     _save(path, lambda p: fig.savefig(p, **kwargs))

@@ -17,10 +17,10 @@ import matplotlib.pyplot as plt
 
 import utils
 from utils import (METHOD_IDX, BIN_COLORS, METHOD_INFO, display_name,
-                   bin_color, load_matrix, save_fig, fig_width,
+                   bin_color, load_matrix, save_fig,
                    COMPOSITION, JACCARD, KAPPA,
                    COMPOSITION_DISPLAY, JACCARD_DISPLAY, KAPPA_DISPLAY,
-                   TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE,
+                   LEGEND_FONTSIZE,
                    LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE)
 
 utils.set_style()
@@ -330,15 +330,11 @@ def _filter_valid(df, cols):
 def _bar_panel(ax, df, col, title, ylabel=None):
     df = _filter_valid(df, col)
     vals = df[col].values if col in df.columns else np.full(len(df), np.nan)
-    x = np.arange(len(df))
-    ax.bar(x, vals, color=[bin_color(b) for b in df["binarization"]], edgecolor="white", linewidth=0.5)
-    ax.set_xticks(x)
-    ax.set_xticklabels(df["display_name"], rotation=55, ha="right", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_title(title, **TITLE_STYLE)
-    if ylabel:
-        ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-    ax.grid(axis="y", alpha=0.3)
+    # One precomputed value per method, coloured by its binarization: no points.
+    utils.bar_plot(df, x="method", y=col, order=list(df["method"]),
+                   palette={m: bin_color(b) for m, b in zip(df["method"], df["binarization"])},
+                   xticklabels=list(df["display_name"]), points=False,
+                   title=title, ylabel=ylabel or "", ax=ax)
     # At print size a bar is narrower than its value label: the labels are
     # written upright, in room made above the tallest bar.
     lo, hi = ax.get_ylim()
@@ -354,7 +350,6 @@ def plot_comparison(df, outdir):
     from matplotlib.patches import Patch
 
     df_main = df[df["replicate"] == ""].reset_index(drop=True)
-    w = fig_width(max(3, len(df_main) * 0.3))
 
     legend_elements = [
         Patch(facecolor=BIN_COLORS["default"],   label="Default binarization"),
@@ -364,11 +359,14 @@ def plot_comparison(df, outdir):
         Patch(facecolor=BIN_COLORS["reference"], label="ENCODE reference"),
     ]
 
-    def _make_fig():
-        fig, ax = plt.subplots(figsize=(w, 2.4))
+    def _plot(col, title, ylabel, path):
+        fig, ax = plt.subplots(figsize=(3, 2.1))
+        _bar_panel(ax, df_main, col, title, ylabel)
+        # The colours are the binarizations, not the bars: a legend of its own,
+        # placed as bar_plot() places one, after it (which drops any other).
         ax.legend(handles=legend_elements, fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-                  bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0)
-        return fig, ax
+                  bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
+        save_fig(fig, path)
 
     # (column, title, ylabel) per metric.
     _REP_METRICS = [(KAPPA, KAPPA_DISPLAY, KAPPA_DISPLAY),
@@ -382,9 +380,7 @@ def plot_comparison(df, outdir):
     ]
     for col, title, ylabel in _REP_COLS:
         if col in df_main.columns and df_main[col].notna().any():
-            fig, ax = _make_fig()
-            _bar_panel(ax, df_main, col, title, ylabel)
-            save_fig(fig, os.path.join(outdir, f"{col}.pdf"))
+            _plot(col, title, ylabel, os.path.join(outdir, f"{col}.pdf"))
 
     plot_targets = [
         ("enrich_Tx_ExpressedGeneBodies",  "Tx enrichment vs expressed gene bodies"),
@@ -414,9 +410,7 @@ def plot_comparison(df, outdir):
                  JACCARD_DISPLAY if col.startswith(JACCARD) else \
                  "Fraction" if col.startswith("coverage") else "bp"
         if col in df_main.columns and df_main[col].notna().any():
-            fig, ax = _make_fig()
-            _bar_panel(ax, df_main, col, title, ylabel)
-            save_fig(fig, os.path.join(outdir, f"{filename}.pdf"))
+            _plot(col, title, ylabel, os.path.join(outdir, f"{filename}.pdf"))
 
 
 def run_compare_methods(analysis_dir, comparison_dir, outdir, ref_dir=None):

@@ -27,8 +27,9 @@ import matplotlib.lines as mlines
 
 sys.path.insert(0, os.path.dirname(__file__))
 from utils import (METHOD_ORDER, DISPLAY_NAMES, BIN_COLORS, METHOD_INFO,
-                   strip_points, method_color, method_linestyle, save_fig, widen_bars,
-                   group_methods, group_xticks,
+                   method_color, method_linestyle, save_fig,
+                   bar_plot, broken_bar_plot, stacked_bar_plot, bar_label_y,
+                   group_methods,
                    is_joint, is_replicate, JOINT_HATCH,
                    CHROMHMM_DISPLAY, HOMER_DISPLAY, MACS2_DISPLAY, OMNI_DISPLAY,
                    CHROMHMM_DEFAULT, CHROMHMM_HOMER, CHROMHMM_MACS2, CHROMHMM_OMNI,
@@ -38,7 +39,7 @@ from utils import (METHOD_ORDER, DISPLAY_NAMES, BIN_COLORS, METHOD_INFO,
                    COMPOSITION, JACCARD, KAPPA,
                    AMI_DISPLAY, COMPOSITION_DISPLAY, JACCARD_DISPLAY, KAPPA_DISPLAY,
                    COSINE_DISPLAY,
-                   BAR_STYLE, TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE,
+                   TITLE_STYLE, AXIS_FONTSIZE, TICK_FONTSIZE, LEGEND_FONTSIZE,
                    LEGEND_TITLE_FONTSIZE, LABEL_FONTSIZE, ANNOTATION_FONTSIZE,
                    FULL_WIDTH, HALF_WIDTH, fig_width,
                    STATE_FAMILY_ORDER,
@@ -56,6 +57,10 @@ SIMILARITY_METRICS = [(COMPOSITION, COMPOSITION_DISPLAY, "#E8833A"),
                       (JACCARD, JACCARD_DISPLAY, "#2CA02C")]
 SIMILARITY_ORDER = [label for _, label, _ in SIMILARITY_METRICS]
 SIMILARITY_COLORS = {label: color for _, label, color in SIMILARITY_METRICS}
+
+# Points of the per-state bar charts, smaller and fainter than the default:
+# a state bar pools every dataset and method.
+STATE_POINTS = {"size": 1, "alpha": 0.4, "jitter": 0.2}
 
 # The agreement plots of the notebooks draw the AMI after the three: it is the
 # one of them the state matching does not enter. The pipeline writes no AMI matrix, so the distribution plots below keep
@@ -349,15 +354,12 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
 
     methods = [m for m in methods
                if not data.loc[m].isna().all()]
-    # Grouped by caller, whatever order the caller asked for: one group of bars
-    # per caller, its name written under the group by group_xticks() below.
+    # Grouped by caller, whatever order the caller asked for: the models of
+    # one caller stand together.
     methods = group_methods(methods)
 
-    display   = [DISPLAY_NAMES.get(m, m) for m in methods]
     means     = data.loc[methods].mean(axis=1, skipna=True).values
-    stds      = data.loc[methods].std(axis=1, skipna=True).values
     counts    = data.loc[methods].count(axis=1).values
-    ses       = stds / np.sqrt(counts)
 
     # A placeholder rather than a skip, so the output file always exists.
     if np.all(np.isnan(means)):
@@ -369,56 +371,40 @@ def _plot_summary(data, title, ylabel, outpath, partial_note=False, order=None):
         save_fig(fig, outpath, tight=False, note="(no data)")
         return
 
-    x = np.arange(len(methods))
-    fig, ax = plt.subplots(figsize=(fig_width(max(2.5, len(methods) * 0.4)), 2.1))
-
     df_melted = data.loc[methods].reset_index().melt(id_vars='index', var_name='dataset', value_name='value')
     df_melted = df_melted.rename(columns={'index': 'method'})
-    df_melted['display_name'] = df_melted['method'].map(lambda m: DISPLAY_NAMES.get(m, m))
-    palette = {DISPLAY_NAMES.get(m, m): method_color(m) for m in methods}
-    display_order = [DISPLAY_NAMES.get(m, m) for m in methods]
-
-    sns.barplot(data=df_melted, x="display_name", y="value", order=display_order,
-                palette=palette, hue="display_name", dodge=False,
-                ax=ax, legend=False, **BAR_STYLE)
-
-    strip_points(ax, data=df_melted, x="display_name", y="value",
-                 order=display_order, dodge=False)
-
-    group_xticks(ax, display, fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_title(title, **TITLE_STYLE)
-    ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-    ax.grid(axis="y", alpha=0.3)
-
-    yrange = ax.get_ylim()[1] - ax.get_ylim()[0]
     # Only datasets with data for the plotted methods count, so RNA-seq/ATAC-seq
     # plots report the datasets where that information was available.
     n_ds = data.loc[methods].notna().any(axis=0).sum()
-    label_top, label_lines = ax.get_ylim()[0], 1
-    for i, (m, se, c) in enumerate(zip(means, ses, counts)):
-        if np.isnan(m) or c == 0:
+    partial = partial_note and bool((counts < n_ds).any())
+
+    ax = bar_plot(df_melted, "method", "value", order=methods,
+                  palette={m: method_color(m) for m in methods},
+                  xticklabels="display", title=title, ylabel=ylabel,
+                  labels=None if partial else "{:.2f}")
+    if partial:
+        _partial_bar_labels(ax, data.loc[methods], n_ds)
+    save_fig(ax.get_figure(), outpath)
+
+
+def _partial_bar_labels(ax, data, n_ds):
+    """Per-bar mean of *data* (index = the bars in order, columns = datasets)
+    above every bar of *ax*, with the number of datasets under a bar measured in
+    fewer than *n_ds* of them: bar_plot(labels=...) writes the mean alone."""
+    low, high = ax.get_ylim()
+    # Headroom for two lines of label text, which bar_label_y() keeps inside.
+    ax.set_ylim(low, high + 0.2 * (high - low))
+    for i, (_, row) in enumerate(data.iterrows()):
+        vals = pd.to_numeric(row, errors="coerce").dropna()
+        if vals.empty:
             continue
-        top = m + (se if not np.isnan(se) and c > 1 else 0)
-        # Keep the label clear of the individual points as well.
-        vmax = data.loc[methods[i]].max(skipna=True)
-        if not pd.isna(vmax):
-            top = max(top, float(vmax))
-        lbl = f"{m:.2f}"
-        if partial_note and c < n_ds:
+        mean, err = vals.mean(), vals.sem()
+        text = f"{mean:.2f}"
+        if len(vals) < n_ds:
             # No parentheses: at print size a bar is barely wider than "0.00"
-            lbl += f"\nn={c}"
-            label_lines = 2
-        ax.text(x[i], top + yrange * 0.01, lbl,
-                ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
-        label_top = max(label_top, top + yrange * 0.01)
-    # Room for the labels inside the axes, clear of the title: on a chart
-    # about an inch tall a line of label text is ~10% of the range.
-    ax.set_ylim(top=max(ax.get_ylim()[1], label_top + yrange * 0.12 * label_lines))
-
-    ax.set_xlabel("", fontsize=AXIS_FONTSIZE, color="grey")
-
-    save_fig(fig, outpath)
+            text += f"\nn={len(vals)}"
+        ax.text(i, bar_label_y(ax, mean + (0 if pd.isna(err) else err), vals.max()),
+                text, ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
 
 
 
@@ -608,25 +594,12 @@ def _plot_per_state_metrics(datasets, analysis_dirs, outdir, match_method):
         plot_df = df.dropna(subset=[metric])
         
         states_order = sort_states(plot_df["state"].unique())
-        fig, ax = plt.subplots(figsize=(fig_width(max(4, len(states_order) * 0.4)), 2.5))
-        
-        sns.barplot(data=plot_df, x="state", y=metric, 
-                    order=states_order, color="#4878CF",
-                    ax=ax, **BAR_STYLE)
-        
-        strip_points(ax, data=plot_df, x="state", y=metric,
-                     order=states_order,
-                     size=1, alpha=0.4, jitter=0.2)
-        
-        ax.set_title(f"Average Per-state {label} vs Reference", **TITLE_STYLE)
-        ax.set_ylabel(label, fontsize=AXIS_FONTSIZE)
-        ax.set_xlabel("State", fontsize=AXIS_FONTSIZE)
-        ax.set_ylim(0 if metric == JACCARD else None, 1.05)
-        ax.grid(axis='y', alpha=0.3)
-        ax.tick_params(axis='x', rotation=45, labelsize=TICK_FONTSIZE)
-        ax.tick_params(axis='y', labelsize=TICK_FONTSIZE)
-        
-        save_fig(fig, os.path.join(outdir, f"per_state_{metric}_bar.pdf"))
+        ax = bar_plot(plot_df, "state", metric, order=states_order, color="#4878CF",
+                      points=STATE_POINTS, hatch=None,
+                      title=f"Average Per-state {label} vs Reference",
+                      xlabel="State", ylabel=label,
+                      ylim=(0 if metric == JACCARD else None, 1.05))
+        save_fig(ax.get_figure(), os.path.join(outdir, f"per_state_{metric}_bar.pdf"))
 
 
 # (comparison_table column, title, ylabel, outfile stem), one row per metric.
@@ -671,31 +644,14 @@ def _plot_rep_similarity_distribution(datasets, methods_dirs, outfile):
     palette = {metric: color for metric, _, color in metric_configs}
 
     n_methods = len(method_labels)
-    fig, ax = plt.subplots(figsize=(fig_width(max(4, n_methods * 0.6 + 1)), 2.5))
-    sns.barplot(
-        data=plot_df, x="Method", y="value", hue="Metric",
-        order=method_labels,
-        hue_order=[m[0] for m in metric_configs],
-        palette=palette,
-        estimator="mean", ax=ax, **BAR_STYLE,
-    )
-    strip_points(ax, data=plot_df, x="Method", y="value", hue="Metric",
-                 order=method_labels, hue_order=[m[0] for m in metric_configs])
-    ax.set_xlabel("")
-    ax.set_ylabel("Replicate similarity", fontsize=AXIS_FONTSIZE)
-    ax.set_ylim(0, 1)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
     n_ds = plot_df["dataset"].nunique()
-    ax.set_title(
-        f"Replicate consistency by method\n"
-        f"({n_methods} methods, {n_ds} datasets with replicates)",
-        **TITLE_STYLE
-    )
-    group_xticks(ax, method_labels, rotation=45, fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.legend(title="Metric", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
-    save_fig(fig, outfile)
+    ax = bar_plot(plot_df, "Method", "value", order=method_labels, hue="Metric",
+                  hue_order=[m[0] for m in metric_configs], palette=palette,
+                  hatch=None, ylim=(0, 1), ylabel="Replicate similarity",
+                  title=f"Replicate consistency by method\n"
+                        f"({n_methods} methods, {n_ds} datasets with replicates)",
+                  legend=True, legend_title="Metric")
+    save_fig(ax.get_figure(), outfile)
 
 
 def _plot_rep_consistency_per_state(datasets, methods_dirs, outdir):
@@ -714,29 +670,13 @@ def _plot_rep_consistency_per_state(datasets, methods_dirs, outdir):
                           (KAPPA, KAPPA_DISPLAY)]:
         outpath = os.path.join(outdir, f"rep_consistency_per_state_{metric}.pdf")
 
-        fig, ax = plt.subplots(figsize=(fig_width(max(5, len(states) * 0.4)), 2.5))
-
-        sns.barplot(
-            data=df, x="state", y=metric, hue="Method",
-            order=states, hue_order=method_labels,
-            palette=METHOD_PALETTE,
-            estimator="mean", ax=ax, **BAR_STYLE
-        )
-
-        strip_points(ax, data=df, x="state", y=metric, hue="Method",
-                     order=states, hue_order=method_labels)
-
-        ax.set_xlabel("Chromatin State", fontsize=AXIS_FONTSIZE)
-        ax.set_ylabel(f"Replicate {title}", fontsize=AXIS_FONTSIZE)
-        ax.set_ylim(0, 1.05)
-        ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-        ax.set_title(f"Replicate consistency by state: {title}", **TITLE_STYLE)
-        ax.tick_params(axis="x", rotation=45, labelsize=TICK_FONTSIZE)
-        ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-        ax.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-                  bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
-
-        save_fig(fig, outpath)
+        ax = bar_plot(df, "state", metric, order=states, hue="Method",
+                      hue_order=method_labels, palette=METHOD_PALETTE,
+                      ylim=(0, 1.05), xlabel="Chromatin State",
+                      ylabel=f"Replicate {title}",
+                      title=f"Replicate consistency by state: {title}",
+                      legend=True, legend_title="Method")
+        save_fig(ax.get_figure(), outpath)
 
 
 def _collect_rep_per_state_metrics(datasets, methods_dirs):
@@ -822,25 +762,10 @@ def _peak_bar(data, col, ylabel, title, outpath, p_low=None, p_high=None, marks=
     else:
         marks = [m for m in marks if m in data["mark"].unique()]
     methods = [m for m in _PEAK_METHOD_ORDER if m in data["method"].unique()]
-    x = np.arange(len(marks))
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, len(marks) * len(methods) * 0.11 + 1)), 2.3))
-
-    sns.barplot(data=data, x="mark", y=col, hue="method",
-                order=marks, hue_order=methods, palette=_PEAK_METHOD_COLORS,
-                ax=ax, **BAR_STYLE)
-
-    strip_points(ax, data=data, x="mark", y=col, hue="method",
-                 order=marks, hue_order=methods, dodge=True)
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(marks, fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel(ylabel, fontsize=AXIS_FONTSIZE)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-    ax.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
-    ax.set_title(title, **TITLE_STYLE)
-    save_fig(fig, outpath)
+    ax = bar_plot(data, "mark", col, order=marks, hue="method", hue_order=methods,
+                  palette=_PEAK_METHOD_COLORS, hatch=None, rotation=0,
+                  ylabel=ylabel, title=title, legend=True, legend_title="Method")
+    save_fig(ax.get_figure(), outpath)
 
 
 def log_peak_outliers(df, p_low=5, p_high=95, marks=None):
@@ -1031,75 +956,29 @@ def _plot_state_coverage(datasets, cells, workdir, markups_dir, nstates, outfile
                 rows.append({"State": s, "Method": label, "fraction": d.get(s, 0.0)})
     plot_df = pd.DataFrame(rows)
 
-    n_methods = len(labels)
-    figw = fig_width(max(5, len(states) * n_methods * 0.11))
-
-    # Broken y-axis: the upper panel holds Quies/Het, the lower one the rest.
-    BREAK_LOW  = 0.20
-    BREAK_HIGH = 0.40
-
-    fig, (ax_top, ax_bot) = plt.subplots(
-        2, 1, sharex=True,
-        figsize=(figw, 3),
-        gridspec_kw={"height_ratios": [1, 4], "hspace": 0.06},
-    )
-
-    for ax in (ax_top, ax_bot):
-        sns.barplot(
-            data=plot_df, x="State", y="fraction", hue="Method",
-            hue_order=labels, palette=colors,
-            estimator="mean", ax=ax, legend=(ax is ax_top),
-            **BAR_STYLE,
-        )
-        strip_points(ax, data=plot_df, x="State", y="fraction", hue="Method",
-                     order=states, hue_order=labels,
-                     size=1, alpha=0.4, jitter=0.2)
-
-    ax_top.set_ylim(BREAK_HIGH, 1.02)
-    ax_bot.set_ylim(0, BREAK_LOW)
-
-    # Hiding the inner spines creates the visual break.
-    ax_top.spines["bottom"].set_visible(False)
-    ax_bot.spines["top"].set_visible(False)
-    ax_top.tick_params(axis="x", bottom=False)
-
-    # Diagonal break marks at the left and right edges of both panels.
-    d = 0.012
-    kwargs = dict(transform=fig.transFigure, color="k", clip_on=False, linewidth=0.6)
-    for ax, sign in [(ax_top, -1), (ax_bot, 1)]:
-        x0, x1 = ax.get_position().x0, ax.get_position().x1
-        y  = ax.get_position().y0 if sign == 1 else ax.get_position().y1
-        for x in (x0, x1):
-            fig.add_artist(plt.Line2D([x - d, x + d], [y + sign * d * 1.5, y - sign * d * 1.5], **kwargs))
-
-    for ax in (ax_top, ax_bot):
-        ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-        ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-
-    ax_bot.tick_params(axis="x", labelsize=TICK_FONTSIZE, rotation=45)
-    ax_bot.set_xlabel("Chromatin state", fontsize=AXIS_FONTSIZE)
-    ax_top.set_xlabel("")
-
     # The legend goes above the panels, in rows of four: on the right it would
     # add its width to axes that fit_bar_widths() already makes up to
-    # BAR_AXES_INCHES wide, past FULL_WIDTH. The title sits above the legend.
+    # BAR_AXES_INCHES wide, past FULL_WIDTH.
     legend_cols = 4
-    ax_top.legend(title="Method", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-                  bbox_to_anchor=(0.5, 1.04), loc="lower center", borderaxespad=0,
-                  ncol=legend_cols, frameon=False, columnspacing=1.2)
-    if ax_bot.get_legend():
-        ax_bot.get_legend().remove()
-    legend_rows = -(-n_methods // legend_cols) + 1   # + the legend title
-
+    # Broken y-axis: the upper panel holds Quies/Het, the lower one the rest.
+    ax_top, _ = broken_bar_plot(
+        plot_df, "State", "fraction", order=states, hue="Method",
+        hue_order=labels, palette=colors, points=STATE_POINTS,
+        break_low=0.20, break_high=0.40, top=1.02,
+        xlabel="Chromatin state", ylabel="Fraction of genome",
+        legend=True, legend_title="Method",
+        legend_kwargs=dict(bbox_to_anchor=(0.5, 1.04), loc="lower center",
+                           ncol=legend_cols, frameon=False, columnspacing=1.2))
+    # The title sits above the legend, which broken_bar_plot() leaves no room for.
+    legend_rows = -(-len(labels) // legend_cols) + 1   # + the legend title
     ax_top.set_title(
         "Genomic coverage per chromatin state — ENCODE reference vs de-novo methods\n"
         f"(datasets: {', '.join(datasets)})",
         pad=legend_rows * LEGEND_FONTSIZE * 1.75 + 6,
         **TITLE_STYLE
     )
-    ax_top.set_ylabel("")
-    ax_bot.set_ylabel("Fraction of genome", fontsize=AXIS_FONTSIZE)
-    save_fig(fig, outfile, tight=False)
+    # tight_layout() would reset the narrow gap between the two axes.
+    save_fig(ax_top.get_figure(), outfile, tight=False)
 
 
 def _stacked_composition_chart(coverages, labels, title, outfile,
@@ -1109,54 +988,28 @@ def _stacked_composition_chart(coverages, labels, title, outfile,
     for fracs in coverages.values():
         all_states.update(fracs.keys())
     states = sort_states(all_states)
-    state_colors = state_palette(states)
+    ax = _composition_stack(coverages, labels, states, state_palette(states),
+                            title=title, ylabel="Fraction of genome",
+                            tick_fontsize=label_fontsize)
+    save_fig(ax.get_figure(), outfile)
 
-    figw = fig_width(max(4, len(labels) * 0.4))
-    # Tall enough for the plot itself next to the legend of every state, which
-    # tight_layout() would otherwise make room for by flattening the axes.
-    fig, ax = plt.subplots(figsize=(figw, 3.0))
-    widen_bars(ax)
-    x = np.arange(len(labels))
-    bottom = np.zeros(len(labels))
 
-    # Renormalize so the fractions sum to 1.0.
-    norm_coverages = {}
-    for lbl in labels:
-        fracs = coverages[lbl]
-        total = sum(fracs.get(st, 0.0) for st in states)
-        if total > 0:
-            norm_coverages[lbl] = {st: fracs.get(st, 0.0) / total for st in states}
-        else:
-            norm_coverages[lbl] = {st: 0.0 for st in states}
-
-    for s in states:
-        vals = np.array([norm_coverages[lbl].get(s, 0.0) for lbl in labels])
-        ax.bar(x, vals, bottom=bottom, label=s, color=state_colors[s],
-               edgecolor='none', width=0.8)
-        bottom += vals
-
-    # A single border around the whole stacked bar.
-    ax.bar(x, bottom, color='none', edgecolor=BAR_STYLE["edgecolor"],
-           linewidth=BAR_STYLE["linewidth"], width=0.8, label='_nolegend_')
-
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=label_fontsize,
-                       rotation=45, ha="right")
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel("Fraction of genome", fontsize=AXIS_FONTSIZE)
+def _composition_stack(coverages, labels, states, state_colors, ax=None,
+                       legend=True, **kwargs):
+    """stacked_bar_plot() of a {label: {state: fraction}} dict, one bar per
+    *labels* entry, its fractions renormalized to sum to 1 over *states*.
+    Extra keywords go to stacked_bar_plot()."""
+    pivot = pd.DataFrame([[coverages[lbl].get(st, 0.0) for st in states] for lbl in labels],
+                         index=labels, columns=states, dtype=float)
+    totals = pivot.sum(axis=1)
+    pivot = pivot.div(totals.where(totals > 0, 1.0), axis=0)
+    ax = stacked_bar_plot(pivot, colors=[state_colors[s] for s in states], ax=ax,
+                          legend=legend, xticklabels=list(labels), rotation=45, **kwargs)
     ax.set_ylim(0, 1)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
-    # A compact legend, a point under the others: a twenty-state one would
-    # otherwise outgrow the plot.
-    ax.legend(title="State", fontsize=LEGEND_FONTSIZE - 1, title_fontsize=LEGEND_TITLE_FONTSIZE - 1,
-              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0, ncol=1,
-              labelspacing=0.15, handlelength=1.2, handleheight=0.6, handletextpad=0.4,
-              borderpad=0.3)
-    ax.set_title(title, **TITLE_STYLE)
-    save_fig(fig, outfile)
+    return ax
 
 
-def _plot_reference_composition(markups_dir, outfile, ref_paths=None, ref_labels=None):
+def _plot_reference_composition(markups_dir, outfile, ref_paths=None, ref_labels=None, title=None):
     """Stacked bar chart: state fraction per ENCODE reference segmentation."""
     beds = [str(p) for p in ref_paths] if ref_paths else ref_beds(markups_dir)
     if not beds:
@@ -1184,7 +1037,7 @@ def _plot_reference_composition(markups_dir, outfile, ref_paths=None, ref_labels
 
     _stacked_composition_chart(
         coverages, labels,
-        f"State composition across ENCODE reference segmentations ({len(labels)} cell types)",
+        title or f"State composition across ENCODE reference segmentations ({len(labels)} cell types)",
         outfile, label_fontsize=TICK_FONTSIZE,
     )
 
@@ -1404,45 +1257,19 @@ def _plot_all_methods_sweep_composition(datasets, cells, workdir, nstates,
     state_colors = state_palette(states)
 
     n_methods = len(method_data)
+    # Panels as wide as their number of thresholds, so a bar is as wide in each.
     fig, axes = plt.subplots(1, n_methods, figsize=(fig_width(1.6 * n_methods + 1.2), 2.5),
-                             sharey=True, squeeze=False)
+                             sharey=True, squeeze=False,
+                             gridspec_kw={"width_ratios": [len(d[3]) for d in method_data]})
 
     for i, (m_key, m_label, coverages, labels) in enumerate(method_data):
-        ax = axes[0, i]
-        widen_bars(ax)
-        x = np.arange(len(labels))
-        bottom = np.zeros(len(labels))
-
-        norm_coverages = {}
-        for lbl in labels:
-            fracs = coverages[lbl]
-            total = sum(fracs.get(st, 0.0) for st in states)
-            norm_coverages[lbl] = {st: fracs.get(st, 0.0) / total for st in states} if total > 0 else {st: 0.0 for st in states}
-
-        for s in states:
-            vals = np.array([norm_coverages[lbl].get(s, 0.0) for lbl in labels])
-            ax.bar(x, vals, bottom=bottom, label=s, color=state_colors[s], edgecolor='none', width=0.8)
-            bottom += vals
-
-        ax.bar(x, bottom, color='none', edgecolor=BAR_STYLE['edgecolor'],
-               linewidth=BAR_STYLE['linewidth'], width=0.8, label='_nolegend_')
-
-        ax.set_xticks(x)
-        ax.set_xticklabels(labels, fontsize=TICK_FONTSIZE, rotation=45, ha='right')
-        ax.tick_params(axis='y', labelsize=TICK_FONTSIZE)
-        if i == 0:
-            ax.set_ylabel('Fraction of genome', fontsize=AXIS_FONTSIZE)
-        ax.set_ylim(0, 1)
-        ax.grid(axis='y', alpha=0.3, linewidth=0.5)
-        ax.set_title(m_label, **TITLE_STYLE)
-        ax.set_xlabel('Threshold', fontsize=AXIS_FONTSIZE)
-
-    axes[0, -1].legend(title='State', fontsize=LEGEND_FONTSIZE,
-                       title_fontsize=LEGEND_TITLE_FONTSIZE,
-                       bbox_to_anchor=(1.01, 1), loc='upper left', borderaxespad=0, ncol=1)
+        _composition_stack(coverages, labels, states, state_colors, ax=axes[0, i],
+                           legend=(i == n_methods - 1), title=m_label,
+                           xlabel='Threshold',
+                           ylabel='Fraction of genome' if i == 0 else None)
 
     fig.suptitle(title or 'State composition along parameter sweep (mean across datasets)', **TITLE_STYLE)
-    save_fig(fig, outfile, bar_width=False)
+    save_fig(fig, outfile)
 
 
 def plot_all_methods_sweep_composition(datasets, cells, workdir, nstates,
@@ -1506,37 +1333,17 @@ def _plot_method_similarity_distribution(inter_ds_dir, methods, outfile,
     method_labels = group_methods(
         [_SAMPLE_TO_INFO.get(m, (m,))[0] for m in methods
          if _SAMPLE_TO_INFO.get(m, (m,))[0] in plot_df["Method"].unique()])
-    palette = SIMILARITY_COLORS
-
     n_methods = len(method_labels)
-    fig, ax = plt.subplots(figsize=(fig_width(max(5, n_methods * 0.7 + 1.5)), 2.5))
-    sns.barplot(
-        data=plot_df, x="Method", y="value", hue="Metric",
-        order=method_labels,
-        hue_order=SIMILARITY_ORDER,
-        palette=palette,
-        estimator="mean", ax=ax, **BAR_STYLE,
-    )
-    strip_points(ax, data=plot_df, x="Method", y="value", hue="Metric",
-                 order=method_labels,
-                 hue_order=SIMILARITY_ORDER)
-    ax.set_xlabel("")
-    ax.set_ylabel("Pairwise similarity", fontsize=AXIS_FONTSIZE)
-    ax.set_ylim(0, 1)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
     n_ds = pd.concat([plot_df["ds_i"], plot_df["ds_j"]]).nunique()
     n_pairs = plot_df[plot_df["Metric"] == COMPOSITION_DISPLAY]["Method"].count() // max(n_methods, 1)
     pair_desc = " — ChIP↔Mint-ChIP pairs only" if (group_a and group_b) else ""
-    ax.set_title(
-        f"Inter-dataset similarity by method{pair_desc}\n"
-        f"({n_methods} methods, n={n_ds} datasets, {n_pairs} pairs each)",
-        **TITLE_STYLE
-    )
-    group_xticks(ax, method_labels, rotation=45, fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.legend(title="Metric", fontsize=LEGEND_FONTSIZE, title_fontsize=LEGEND_TITLE_FONTSIZE,
-              bbox_to_anchor=(1.01, 1), loc="upper left", borderaxespad=0)
-    save_fig(fig, outfile)
+    ax = bar_plot(plot_df, "Method", "value", order=method_labels, hue="Metric",
+                  hue_order=SIMILARITY_ORDER, palette=SIMILARITY_COLORS,
+                  hatch=None, ylim=(0, 1), ylabel="Pairwise similarity",
+                  title=f"Inter-dataset similarity by method{pair_desc}\n"
+                        f"({n_methods} methods, n={n_ds} datasets, {n_pairs} pairs each)",
+                  legend=True, legend_title="Metric")
+    save_fig(ax.get_figure(), outfile)
 
 
 def _plot_reference_distribution(comp_path, kappa_path, jaccard_path, outfile):
@@ -1551,25 +1358,15 @@ def _plot_reference_distribution(comp_path, kappa_path, jaccard_path, outfile):
                 rows.append({"Metric": metric, "value": float(mat.iloc[i, j])})
     plot_df = pd.DataFrame(rows)
 
-    fig, ax = plt.subplots(figsize=(2.5, 2.5))
-    sns.barplot(data=plot_df, x="Metric", y="value", hue="Metric",
-                order=SIMILARITY_ORDER, palette=SIMILARITY_COLORS,
-                estimator="mean", ax=ax, legend=False, **BAR_STYLE)
-    strip_points(ax, data=plot_df, x="Metric", y="value",
-                 order=SIMILARITY_ORDER, dodge=False)
-    ax.set_xlabel("")
-    ax.set_ylabel("Pairwise similarity", fontsize=AXIS_FONTSIZE)
-    ax.tick_params(axis="x", labelsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylim(0, 1)
-    ax.grid(axis="y", alpha=0.3, linewidth=0.5)
     n_refs_pairs = plot_df[plot_df["Metric"] == COMPOSITION_DISPLAY]["value"].count()
     title = (
         f"Inter-reference similarity distribution\n"
         f"({int((-1 + (1 + 8 * n_refs_pairs) ** 0.5) / 2 + 1)} ENCODE references, {n_refs_pairs} pairs each metric)"
     )
-    ax.set_title(title, **TITLE_STYLE)
-    save_fig(fig, outfile)
+    ax = bar_plot(plot_df, "Metric", "value", order=SIMILARITY_ORDER,
+                  palette=SIMILARITY_COLORS, hatch=None, rotation=0, ylim=(0, 1),
+                  ylabel="Pairwise similarity", title=title)
+    save_fig(ax.get_figure(), outfile)
 
 
 def plot_reference_n_segments(datasets, methods_dirs, labels, outfile, title):
@@ -1589,22 +1386,17 @@ def plot_reference_n_segments(datasets, methods_dirs, labels, outfile, title):
             labs.append(lab)
         except (TypeError, ValueError):
             continue
-        if not vals:
-            print(f"  skipping {outfile}: no reference data")
-            return
-    fig, ax = plt.subplots(figsize=(fig_width(max(2.5, len(labs) * 0.6)), 2.1))
-    x = np.arange(len(labs))
-    ax.bar(x, vals, color=BIN_COLORS["reference"], edgecolor=BAR_STYLE["edgecolor"], linewidth=BAR_STYLE["linewidth"])
-    ax.set_xticks(x)
-    ax.set_xticklabels(labs, rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-    ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-    ax.set_ylabel("Segments (×10³)", fontsize=AXIS_FONTSIZE)
-    ax.set_title(title, **TITLE_STYLE)
-    ax.grid(axis="y", alpha=0.3)
-    yr = ax.get_ylim()[1] - ax.get_ylim()[0]
-    for i, v in enumerate(vals):
-        ax.text(i, v + yr * 0.01, f"{v:.0f}", ha="center", va="bottom", fontsize=LABEL_FONTSIZE)
-    save_fig(fig, outfile)
+    if not vals:
+        print(f"  skipping {outfile}: no reference data")
+        return
+    # One value per bar: the bar positions follow the rows, so a cell type
+    # shared by two datasets keeps a bar of each.
+    frame = pd.DataFrame({"bar": range(len(vals)), "value": vals})
+    ax = bar_plot(frame, "bar", "value", order=list(range(len(vals))),
+                  color=BIN_COLORS["reference"], points=False, hatch=None,
+                  xticklabels=labs, labels="{:.0f}",
+                  ylabel="Segments (×10³)", title=title)
+    save_fig(ax.get_figure(), outfile)
 
 
 def _plot_per_dataset_all_methods_composition(datasets, cells, workdir, nstates,
@@ -1661,6 +1453,7 @@ def run_summary_plots(datasets=None, methods_dirs=None, analysis_dirs=None,
                       binarization_mark_coverage_relative_outfile=None,
                       binarization_mark_combinations_outfile=None,
                       ref_composition_outfile=None,
+                      ref_composition_title=None,
                       ref_comp_matrix=None,
                       ref_kappa_matrix=None, ref_jaccard_matrix=None,
                       ref_dist_outfile=None,
@@ -1695,6 +1488,7 @@ def run_summary_plots(datasets=None, methods_dirs=None, analysis_dirs=None,
         binarization_mark_coverage_relative_outfile=binarization_mark_coverage_relative_outfile,
         binarization_mark_combinations_outfile=binarization_mark_combinations_outfile,
         ref_composition_outfile=ref_composition_outfile,
+        ref_composition_title=ref_composition_title,
         ref_comp_matrix=ref_comp_matrix,
         ref_kappa_matrix=ref_kappa_matrix, ref_jaccard_matrix=ref_jaccard_matrix,
         ref_dist_outfile=ref_dist_outfile,
@@ -1958,8 +1752,9 @@ def _run_summary_plots(args):
         if not (args.markups_dir or args.ref_paths):
             raise ValueError("--markups-dir or --ref-paths is required for --ref-composition-outfile")
         os.makedirs(os.path.dirname(os.path.abspath(args.ref_composition_outfile)), exist_ok=True)
-        _plot_reference_composition(args.markups_dir, args.ref_composition_outfile, 
-                                     ref_paths=args.ref_paths, ref_labels=args.ref_labels)
+        _plot_reference_composition(args.markups_dir, args.ref_composition_outfile,
+                                     ref_paths=args.ref_paths, ref_labels=args.ref_labels,
+                                     title=getattr(args, 'ref_composition_title', None))
 
     if args.ref_dist_outfile:
         if not (args.ref_comp_matrix and args.ref_kappa_matrix and args.ref_jaccard_matrix):
