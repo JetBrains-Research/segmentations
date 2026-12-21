@@ -541,7 +541,35 @@ def _collect_per_state_metrics(datasets, analysis_dirs, match_method):
     return df[~df["method"].astype(str).map(is_replicate)].reset_index(drop=True)
 
 
-def _save_metric_heatmap(df, title, outfile, metric_label):
+# Size in inches (width, height) of one cell of a metric heatmap: the one an
+# ENCODE per-state summary of 4 methods by 20 states was drawn with, so a
+# heatmap of any other shape has the same cells, annotations and spacing.
+HEATMAP_CELL = (0.47, 0.125)
+
+
+def _fit_heatmap_cells(fig, ax, shape, cell=HEATMAP_CELL):
+    """Resize *fig* so every cell of the heatmap in *ax* is *cell* inches.
+
+    The labels, title and colorbar take what is left; a few rounds of
+    tight_layout() settle it, as they move with the figure size. The width
+    stays within the page, fig_width().
+    """
+    n_rows, n_cols = shape
+    for _ in range(4):
+        fig.tight_layout()
+        w, h = fig.get_size_inches()
+        pos = ax.get_position()
+        fig.set_size_inches(fig_width(w + n_cols * cell[0] - pos.width * w),
+                            h + n_rows * cell[1] - pos.height * h)
+
+
+def _save_metric_heatmap(df, title, outfile, metric_label, height_scale=1.0):
+    """States by methods heatmap of a per-state metric, written to *outfile*.
+
+    The figure is sized from HEATMAP_CELL, so the summaries of every dataset
+    look alike whatever their number of states and methods; *height_scale*
+    then stretches the whole figure vertically, the cells taking the extra.
+    """
     if df.empty:
         return
     df = df.dropna(how='all', axis=0).dropna(how='all', axis=1)
@@ -550,8 +578,7 @@ def _save_metric_heatmap(df, title, outfile, metric_label):
 
     is_kappa = KAPPA in metric_label.lower()
     vmax = max(float(np.nanmax(np.abs(df.values))), 0.1) if not df.isna().all().all() else 0.1
-    fig, ax = plt.subplots(figsize=(fig_width(max(3, df.shape[1] * 0.4)),
-                                    max(2, df.shape[0] * 0.18)))
+    fig, ax = plt.subplots(figsize=(3, 3))
     sns.heatmap(df, cmap="RdYlGn" if is_kappa else "YlGnBu",
                 vmin=-vmax if is_kappa else 0, vmax=vmax, center=0 if is_kappa else None,
                 linewidths=0.5, annot=True, fmt=".2f",
@@ -559,10 +586,16 @@ def _save_metric_heatmap(df, title, outfile, metric_label):
                 cbar_kws={"label": metric_label},
                 ax=ax, mask=df.isna().values)
     ax.set_title(title, **TITLE_STYLE)
+    ax.set_xlabel("Method")
+    ax.set_ylabel("State")
     ax.tick_params(axis="x", rotation=45, labelsize=TICK_FONTSIZE)
     for label in ax.get_xticklabels():
         label.set_ha("right")
     ax.tick_params(axis="y", rotation=0, labelsize=TICK_FONTSIZE)
+    _fit_heatmap_cells(fig, ax, df.shape)
+    if height_scale != 1.0:
+        w, h = fig.get_size_inches()
+        fig.set_size_inches(w, h * height_scale)
     save_fig(fig, outfile, bbox_inches=None)
 
 
@@ -589,17 +622,6 @@ def _plot_per_state_metrics(datasets, analysis_dirs, outdir, match_method):
 
         out_path = os.path.join(outdir, f"per_state_{metric}_summary.pdf")
         _save_metric_heatmap(summary_df, f"Mean Per-state {label} vs Reference (Summary)", out_path, f"Per-state {label}")
-
-        # Average metric per state, combined across methods.
-        plot_df = df.dropna(subset=[metric])
-        
-        states_order = sort_states(plot_df["state"].unique())
-        ax = bar_plot(plot_df, "state", metric, order=states_order, color="#4878CF",
-                      points=STATE_POINTS, hatch=None,
-                      title=f"Average Per-state {label} vs Reference",
-                      xlabel="State", ylabel=label,
-                      ylim=(0 if metric == JACCARD else None, 1.05))
-        save_fig(ax.get_figure(), os.path.join(outdir, f"per_state_{metric}_bar.pdf"))
 
 
 # (comparison_table column, title, ylabel, outfile stem), one row per metric.
