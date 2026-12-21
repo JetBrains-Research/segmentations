@@ -27,10 +27,10 @@ import matplotlib.lines as mlines
 
 sys.path.insert(0, os.path.dirname(__file__))
 from utils import (METHOD_ORDER, DISPLAY_NAMES, BIN_COLORS, METHOD_INFO,
-                   method_color, method_linestyle, save_fig,
+                   method_color, save_fig,
                    bar_plot, broken_bar_plot, stacked_bar_plot, bar_label_y,
                    group_methods,
-                   is_joint, is_replicate, JOINT_HATCH,
+                   is_joint, is_replicate,
                    CHROMHMM_DISPLAY, HOMER_DISPLAY, MACS2_DISPLAY, OMNI_DISPLAY,
                    CHROMHMM_DEFAULT, CHROMHMM_HOMER, CHROMHMM_MACS2, CHROMHMM_OMNI,
                    KMEANS_HOMER, KMEANS_MACS2, KMEANS_OMNI,
@@ -1466,14 +1466,7 @@ def run_summary_plots(datasets=None, methods_dirs=None, analysis_dirs=None,
                       ref_paths=None, ref_labels=None,
                       state_coverage_outfile=None,
                       peak_count_outfile=None, peak_length_outfile=None,
-                      peak_stats_outfile=None, mark_coverage_outfile=None,
-                      mark_coverage_absolute_outfile=None,
-                      mark_coverage_relative_outfile=None,
-                      mark_combinations_outfile=None,
-                      binarization_mark_coverage_outfile=None,
-                      binarization_mark_coverage_absolute_outfile=None,
-                      binarization_mark_coverage_relative_outfile=None,
-                      binarization_mark_combinations_outfile=None,
+                      mark_coverage_outfile=None,
                       ref_composition_outfile=None,
                       ref_composition_title=None,
                       ref_comp_matrix=None,
@@ -1500,15 +1493,7 @@ def run_summary_plots(datasets=None, methods_dirs=None, analysis_dirs=None,
         ref_paths=ref_paths, ref_labels=ref_labels,
         state_coverage_outfile=state_coverage_outfile,
         peak_count_outfile=peak_count_outfile, peak_length_outfile=peak_length_outfile,
-        peak_stats_outfile=peak_stats_outfile,
         mark_coverage_outfile=mark_coverage_outfile,
-        mark_coverage_absolute_outfile=mark_coverage_absolute_outfile,
-        mark_coverage_relative_outfile=mark_coverage_relative_outfile,
-        mark_combinations_outfile=mark_combinations_outfile,
-        binarization_mark_coverage_outfile=binarization_mark_coverage_outfile,
-        binarization_mark_coverage_absolute_outfile=binarization_mark_coverage_absolute_outfile,
-        binarization_mark_coverage_relative_outfile=binarization_mark_coverage_relative_outfile,
-        binarization_mark_combinations_outfile=binarization_mark_combinations_outfile,
         ref_composition_outfile=ref_composition_outfile,
         ref_composition_title=ref_composition_title,
         ref_comp_matrix=ref_comp_matrix,
@@ -1571,149 +1556,45 @@ def _run_summary_plots(args):
         os.makedirs(args.outdir, exist_ok=True)
         ds, mdirs, adirs = args.datasets, args.methods_dirs, args.analysis_dirs
 
-        data = _collect_table_col(ds, mdirs, "entropy", include_ref=True)
-        _plot_summary(data, "Transition matrix entropy",
-                      "Entropy (bits)",
-                      os.path.join(args.outdir, "summary_entropy.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
+        order = list(dict.fromkeys(["ref"] + METHODS_POOLED))
 
+        def col(name, scale=1.0):
+            return _collect_table_col(ds, mdirs, name, include_ref=True) * scale
 
-        data = _collect_table_col(ds, mdirs, "enrich_Tx_ExpressedGeneBodies", include_ref=True)
-        _plot_summary(data, "Tx enrichment at expressed gene bodies", "Fold enrichment",
-                      os.path.join(args.outdir, "summary_enrich_tx.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "sensitivity_Tx_ExpressedGeneBodies", include_ref=True) * 100.0
-        _plot_summary(data, "Tx bp overlap at expressed gene bodies", "% overlap",
-                      os.path.join(args.outdir, "summary_sensitivity_tx.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "coverage_Tx_ExpressedGeneBodies", include_ref=True) * 100.0
-        _plot_summary(data, "Tx bp overlap by expressed genes", "% overlap",
-                      os.path.join(args.outdir, "summary_coverage_tx.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        tx_sens = _collect_table_col(ds, mdirs, "sensitivity_Tx_ExpressedGeneBodies", include_ref=True) * 100.0
-        tx_cov = _collect_table_col(ds, mdirs, "coverage_Tx_ExpressedGeneBodies", include_ref=True) * 100.0
-        _plot_2way_scatter(tx_sens, tx_cov,
-                           "Tx state validation (Expressed Gene Bodies)",
-                           "Expressed gene bodies bp overlap (Sensitivity, %)",
-                           "Tx state bp overlap (Precision, %)",
-                           os.path.join(args.outdir, "summary_2way_tx.pdf"),
-                           order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        # Expressed TSS validation (±2kb window by default).
-        for suffix in ("",):
-            # enrichment was only plotted for 2kb originally, but we can do both if present.
-            data = _collect_table_col(ds, mdirs, "enrich_Tss_ExpressedTSS2kb", include_ref=True)
-            if not data.empty:
-                _plot_summary(data, "Tss enrichment at Expressed TSS", "Fold enrichment",
-                              os.path.join(args.outdir, f"summary_enrich_tss_exptss{suffix}.pdf"),
-                              order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-            data = _collect_table_col(ds, mdirs, "sensitivity_Tss_ExpressedTSS2kb", include_ref=True) * 100.0
-            _plot_summary(data, "Tss bp overlap at Expressed TSS", "% overlap",
-                          os.path.join(args.outdir, f"summary_sensitivity_tss_exptss{suffix}.pdf"),
-                          partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-            data = _collect_table_col(ds, mdirs, "coverage_Tss_ExpressedTSS2kb", include_ref=True) * 100.0
-            _plot_summary(data, "Tss bp overlap by Expressed TSS", "% overlap",
-                          os.path.join(args.outdir, f"summary_coverage_tss_exptss{suffix}.pdf"),
-                          partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-            exptss_sens = _collect_table_col(ds, mdirs, "sensitivity_Tss_ExpressedTSS2kb", include_ref=True) * 100.0
-            exptss_cov = _collect_table_col(ds, mdirs, "coverage_Tss_ExpressedTSS2kb", include_ref=True) * 100.0
-            _plot_2way_scatter(exptss_sens, exptss_cov,
-                               "Tss state validation (Expressed TSS)",
-                               "Expressed TSS bp overlap (Sensitivity, %)",
-                               "Tss state bp overlap (Precision, %)",
-                               os.path.join(args.outdir, f"summary_2way_tss_exptss{suffix}.pdf"),
-                               order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "enrich_Active_NonExpGeneBodies", include_ref=True)
-        _plot_summary(data, "Active states enrichment at Non-expressed Gene Bodies", "Fold enrichment",
-                      os.path.join(args.outdir, "summary_enrich_active_nonexp.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "enrich_Quies_NonExpGeneBodies", include_ref=True)
-        _plot_summary(data, "Quiescent states enrichment at Non-expressed Gene Bodies", "Fold enrichment",
-                      os.path.join(args.outdir, "summary_enrich_quies_nonexp.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        # ATAC-seq validation.
-        data = _collect_table_col(ds, mdirs, "enrich_Active_ATAC", include_ref=True)
-        _plot_summary(data, "Active chromatin enrichment at ATAC-seq peaks", "Fold enrichment",
-                      os.path.join(args.outdir, "summary_enrich_active_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "sensitivity_Active_ATAC", include_ref=True) * 100.0
-        _plot_summary(data, "Active states bp overlap at ATAC-seq peaks", "% overlap",
-                      os.path.join(args.outdir, "summary_sensitivity_active_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "coverage_Active_ATAC", include_ref=True) * 100.0
-        _plot_summary(data, "Active states bp overlap by ATAC-seq peaks", "% overlap",
-                      os.path.join(args.outdir, "summary_coverage_active_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        atac_sens = _collect_table_col(ds, mdirs, "sensitivity_Active_ATAC", include_ref=True) * 100.0
-        atac_cov = _collect_table_col(ds, mdirs, "coverage_Active_ATAC", include_ref=True) * 100.0
-        _plot_2way_scatter(atac_sens, atac_cov,
-                           "Active chromatin validation (ATAC-seq)",
-                           "ATAC-seq peaks bp overlap (Sensitivity, %)",
-                           "Active states bp overlap (Precision, %)",
-                           os.path.join(args.outdir, "summary_2way_active_atac.pdf"),
-                           order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "sensitivity_Tss_ATAC", include_ref=True) * 100.0
-        _plot_summary(data, "Tss bp overlap at ATAC-seq peaks", "% overlap",
-                      os.path.join(args.outdir, "summary_sensitivity_tss_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "sensitivity_Enh_ATAC", include_ref=True) * 100.0
-        _plot_summary(data, "Enh bp overlap at ATAC-seq peaks", "% overlap",
-                      os.path.join(args.outdir, "summary_sensitivity_enh_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "enrich_Quies_ATAC", include_ref=True)
-        _plot_summary(data, "Quiescent states enrichment at ATAC-seq peaks", "Fold enrichment",
-                      os.path.join(args.outdir, "summary_enrich_quies_atac.pdf"),
-                      partial_note=True, order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        # Tx segment lengths.
-        data = _collect_table_col(ds, mdirs, "median_Tx_length", include_ref=True)
-        _plot_summary(data, "Median Tx (transcription) segment length", "bp",
-                      os.path.join(args.outdir, "summary_median_tx_length.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "mean_Tx_length", include_ref=True)
-        _plot_summary(data, "Mean Tx (transcription) segment length", "bp",
-                      os.path.join(args.outdir, "summary_mean_tx_length.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        data = _collect_table_col(ds, mdirs, "n_segments", include_ref=True) / 1000.0
-        _plot_summary(data, "Total number of segments", "Segments (×10³)",
-                      os.path.join(args.outdir, "summary_n_segments.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
-        # Similarity vs ENCODE reference.
-        _plot_summary(_collect_table_col(ds, mdirs, f"{KAPPA}_vs_ref", include_ref=True),
+        _plot_summary(col("entropy"), "Transition matrix entropy", "Entropy (bits)",
+                      os.path.join(args.outdir, "summary_entropy.pdf"), order=order)
+        _plot_summary(col("n_segments", 1e-3), "Total number of segments", "Segments (×10³)",
+                      os.path.join(args.outdir, "summary_n_segments.pdf"), order=order)
+        _plot_summary(col(f"{KAPPA}_vs_ref"),
                       f"Agreement vs ENCODE reference ({KAPPA_DISPLAY})", f"Cohen's {KAPPA_DISPLAY}",
-                      os.path.join(args.outdir, "summary_kappa_vs_ref.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
+                      os.path.join(args.outdir, "summary_kappa_vs_ref.pdf"), order=order)
 
-        _plot_summary(_collect_table_col(ds, mdirs, f"{COMPOSITION}_vs_ref", include_ref=True),
-                      f"Agreement vs ENCODE reference ({COSINE_DISPLAY})",
-                      f"{COSINE_DISPLAY} similarity",
-                      os.path.join(args.outdir, "summary_cosine_vs_ref.pdf"),
-                      order=list(dict.fromkeys(["ref"] + METHODS_POOLED)))
-
+        # Functional validation: sensitivity vs precision of a state group
+        # against expressed gene bodies, expressed TSS and ATAC-seq peaks.
+        for name, title, target, states, column in [
+                ("tx", "Tx state validation (Expressed Gene Bodies)",
+                 "Expressed gene bodies", "Tx state", "Tx_ExpressedGeneBodies"),
+                ("tss_exptss", "Tss state validation (Expressed TSS)",
+                 "Expressed TSS", "Tss state", "Tss_ExpressedTSS2kb"),
+                ("active_atac", "Active chromatin validation (ATAC-seq)",
+                 "ATAC-seq peaks", "Active states", "Active_ATAC")]:
+            _plot_2way_scatter(col(f"sensitivity_{column}", 100.0),
+                               col(f"coverage_{column}", 100.0), title,
+                               f"{target} bp overlap (Sensitivity, %)",
+                               f"{states} bp overlap (Precision, %)",
+                               os.path.join(args.outdir, f"summary_2way_{name}.pdf"),
+                               order=order)
 
         _plot_per_state_metrics(ds, adirs, args.outdir, match_method=args.match_method)
 
-        _plot_mark_coverage(ds, args.workdir or ".", os.path.join(args.outdir, "binarization_mark_coverage_absolute.pdf"), cells=args.cells, relative=False)
-        _plot_mark_coverage(ds, args.workdir or ".", os.path.join(args.outdir, "binarization_mark_coverage_relative.pdf"), cells=args.cells, relative=True)
-        _plot_mark_combinations(ds, args.workdir or ".", os.path.join(args.outdir, "binarization_mark_combinations.pdf"), cells=args.cells)
+        workdir = args.workdir or "."
+        for kind, relative in [("absolute", False), ("relative", True)]:
+            _plot_mark_coverage(ds, workdir,
+                                os.path.join(args.outdir, f"binarization_mark_coverage_{kind}.pdf"),
+                                cells=args.cells, relative=relative)
+        _plot_mark_combinations(ds, workdir,
+                                os.path.join(args.outdir, "binarization_mark_combinations.pdf"),
+                                cells=args.cells)
 
     if args.state_coverage_outfile:
         if not (args.workdir and (args.markups_dir or args.ref_paths) and args.cells):
@@ -1738,37 +1619,10 @@ def _run_summary_plots(args):
         os.makedirs(os.path.dirname(os.path.abspath(args.peak_length_outfile)), exist_ok=True)
         _plot_peak_length(args.datasets, args.workdir, args.peak_length_outfile, marks=args.marks)
 
-    mark_cov_out = args.mark_coverage_outfile or args.binarization_mark_coverage_outfile
-    if mark_cov_out:
-        os.makedirs(os.path.dirname(os.path.abspath(mark_cov_out)), exist_ok=True)
-        _plot_mark_coverage(args.datasets, args.workdir or ".", mark_cov_out, cells=args.cells, relative=True)
-
-    mark_cov_abs_out = args.mark_coverage_absolute_outfile or args.binarization_mark_coverage_absolute_outfile
-    if mark_cov_abs_out:
-        os.makedirs(os.path.dirname(os.path.abspath(mark_cov_abs_out)), exist_ok=True)
-        _plot_mark_coverage(args.datasets, args.workdir or ".", mark_cov_abs_out, cells=args.cells, relative=False)
-
-    mark_cov_rel_out = args.mark_coverage_relative_outfile or args.binarization_mark_coverage_relative_outfile
-    if mark_cov_rel_out:
-        os.makedirs(os.path.dirname(os.path.abspath(mark_cov_rel_out)), exist_ok=True)
-        _plot_mark_coverage(args.datasets, args.workdir or ".", mark_cov_rel_out, cells=args.cells, relative=True)
-
-    mark_comb_out = args.mark_combinations_outfile or args.binarization_mark_combinations_outfile
-    if mark_comb_out:
-        os.makedirs(os.path.dirname(os.path.abspath(mark_comb_out)), exist_ok=True)
-        _plot_mark_combinations(args.datasets, args.workdir or ".", mark_comb_out, cells=args.cells)
-
-    # Deprecated: split into the two plots above.
-    if args.peak_stats_outfile:
-        print("  WARNING: --peak-stats-outfile is deprecated, splitting into n_peaks and peak_length", 
-              file=sys.stderr)
-        if not args.workdir:
-            raise ValueError("--workdir is required for --peak-stats-outfile")
-        
-        outdir = os.path.dirname(os.path.abspath(args.peak_stats_outfile))
-        os.makedirs(outdir, exist_ok=True)
-        _plot_peak_count(args.datasets, args.workdir, os.path.join(outdir, "n_peaks.pdf"), marks=args.marks)
-        _plot_peak_length(args.datasets, args.workdir, os.path.join(outdir, "peak_length.pdf"), marks=args.marks)
+    if args.mark_coverage_outfile:
+        os.makedirs(os.path.dirname(os.path.abspath(args.mark_coverage_outfile)), exist_ok=True)
+        _plot_mark_coverage(args.datasets, args.workdir or ".", args.mark_coverage_outfile,
+                            cells=args.cells, relative=True)
 
     if args.ref_composition_outfile:
         if not (args.markups_dir or args.ref_paths):
@@ -1776,7 +1630,7 @@ def _run_summary_plots(args):
         os.makedirs(os.path.dirname(os.path.abspath(args.ref_composition_outfile)), exist_ok=True)
         _plot_reference_composition(args.markups_dir, args.ref_composition_outfile,
                                      ref_paths=args.ref_paths, ref_labels=args.ref_labels,
-                                     title=getattr(args, 'ref_composition_title', None))
+                                     title=args.ref_composition_title)
 
     if args.ref_dist_outfile:
         if not (args.ref_comp_matrix and args.ref_kappa_matrix and args.ref_jaccard_matrix):
@@ -1830,7 +1684,7 @@ def _run_summary_plots(args):
         os.makedirs(os.path.dirname(os.path.abspath(args.method_composition_outfile)), exist_ok=True)
         _plot_method_composition(args.datasets, args.cells, args.workdir, args.markups_dir,
                                  args.nstates, args.method_composition_outfile, args.match_method,
-                                 ref_paths=args.ref_paths, title=getattr(args, 'method_composition_title', None))
+                                 ref_paths=args.ref_paths, title=args.method_composition_title)
 
     if args.method_ds_composition_outdir:
         if not (args.workdir and args.cells and args.datasets):
