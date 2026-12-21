@@ -58,12 +58,6 @@ for E in $(cat names.txt); do echo $E;
  fi;
 done
 
-# Download joint 18 state extended models (core marks with H3K27ac)
-for E in $(cat names.txt); do
-	echo $E;
-	wget https://egg2.wustl.edu/roadmap/data/byFileType/chromhmmSegmentations/ChmmModels/core_K27ac/jointModel/final/${E}_18_core_K27ac_dense.bed.gz;
-done
-
 
 ############### Denovo ###################
 

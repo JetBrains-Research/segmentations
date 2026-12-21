@@ -379,7 +379,7 @@ _KEY_BY_DISPLAY = {label: key for key, label in DISPLAY_NAMES.items()}
 def normalize_method(name):
     """Normalize a method name to its canonical key, or None when unknown."""
     name = str(name).strip().lower().replace(" ", "_").replace("omnipeak", "omni").replace("-", "_")
-    for prefix in ("de_novo_", "denovo_", "15_state_", "15state_", "18_state_", "18state_", "epi_15_", "epi_denovo_", "epi_"):
+    for prefix in ("de_novo_", "denovo_", "15_state_", "15state_", "epi_15_", "epi_denovo_", "epi_"):
         if name.startswith(prefix):
             name = name[len(prefix):]
     if name in (CHROMHMM, "default_chromhmm", CHROMHMM_DEFAULT, "ref_15", "individual"):
@@ -881,18 +881,6 @@ def hatch_joint(ax, order, joint=is_joint):
                 bar.set_hatch(JOINT_HATCH)
 
 
-def hatch_all(ax):
-    """Hatch every bar of *ax*, for a plot of a single joint model.
-
-    The published 18-state and 15-state reference segmentations come from one
-    model trained over every epigenome; a plot showing only such a model has no
-    individual counterpart to pick out, so all of its bars carry the hatch.
-    """
-    for container in ax.containers:
-        for bar in container:
-            bar.set_hatch(JOINT_HATCH)
-
-
 def _group_of(item):
     """Item as a method name: a bare key or display name, or the first field of
     a (key, label, ...) tuple."""
@@ -994,8 +982,6 @@ def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
                      order=order, dodge=dodge, **(points or {"size": STRIP_SIZE}))
     if hatch == "joint":
         hatch_joint(ax, plot_order or order, joint=joint or is_joint)
-    elif hatch == "all":
-        hatch_all(ax)
 
 
 def close_gaps(ax, n_hue):
@@ -1148,8 +1134,8 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     or *color* for a single-colour chart. *xticklabels* replaces the tick
     labels - "display" or "group" for display_name() of *order*. *labels* is a format
     string for the per-bar mean, which only makes sense without a *hue*, where
-    one bar is one group of values. *hatch* is "joint" for hatch_joint(), "all"
-    for hatch_all(), None for neither - with "joint", *joint* is the predicate
+    one bar is one group of values. *hatch* is "joint" for hatch_joint(), None
+    for no hatch - with "joint", *joint* is the predicate
     on a level that picks the hatched bars, is_joint() by default - and
     *points* overrides the
     strip_points() keywords - False for no points, a chart of one precomputed
