@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
+from matplotlib import font_manager
 from matplotlib.container import BarContainer
 from matplotlib.transforms import blended_transform_factory, offset_copy
 import seaborn as sns
@@ -36,6 +37,10 @@ FULL_WIDTH = 180 / 25.4   # inches
 HALF_WIDTH = 89 / 25.4    # inches
 BAR_STYLE = dict(capsize=0.05, errorbar="se", err_kws={"linewidth": 1.0},
                  edgecolor="lightgrey", linewidth=0.5)
+# The figure font: the first of FONT_CHOICES installed (Liberation Sans is Arial's
+# metric clone on Linux), then DejaVu Sans, matplotlib's own, for the glyphs it lacks.
+FONT_CHOICES = ["Arial", "Helvetica", "Liberation Sans"]
+FALLBACK_FONT = "DejaVu Sans"
 TITLE_STYLE = dict(fontsize=7, fontweight="bold")
 AXIS_FONTSIZE = 7
 TICK_FONTSIZE = 6.5
@@ -55,6 +60,13 @@ def fig_width(inches):
     return min(float(inches), FULL_WIDTH)
 
 
+def font_family():
+    """FONT_CHOICES' first installed font, then FALLBACK_FONT: a family not installed
+    would make matplotlib warn on every text it lays out."""
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    return [f for f in FONT_CHOICES if f in installed][:1] + [FALLBACK_FONT]
+
+
 def set_style():
     """Put the plot style above into matplotlib's global rcParams.
 
@@ -67,6 +79,9 @@ def set_style():
     forest in functional.ipynb. Idempotent.
     """
     plt.rcParams.update({
+        # Arial, as the text the figures are assembled with in Illustrator; a glyph
+        # Arial lacks (subscripts) falls back to DejaVu Sans, matplotlib's own.
+        "font.family": font_family(),
         "font.size": AXIS_FONTSIZE,
         "axes.titlesize": TITLE_STYLE["fontsize"],
         "axes.titleweight": TITLE_STYLE["fontweight"],

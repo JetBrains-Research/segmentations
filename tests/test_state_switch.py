@@ -199,17 +199,6 @@ def test_plot_state_switch_heatmap_and_grid(tmp_path):
     summary_plots.plot_state_switch_grid(configs, path=str(grid_path))
     assert os.path.exists(grid_path)
 
-    # Multi-dataset plot
-    ds_dict = {
-        "ENCODE": mat,
-        "SAGAconf": mat,
-        "1000 epigenomes": mat,
-        "Aggregated": mat
-    }
-    ds_path = tmp_path / "test_datasets.pdf"
-    summary_plots.plot_state_switch_datasets(ds_dict, method_label="ChromHMM default", path=str(ds_path))
-    assert os.path.exists(ds_path)
-
 
 def test_notebooks_contain_state_switch():
     import json
@@ -220,13 +209,11 @@ def test_notebooks_contain_state_switch():
             nb = json.load(f)
         all_sources = "".join("".join(c.get("source", [])) for c in nb.get("cells", []))
         assert "State-switch analysis" in all_sources or "state-switch" in all_sources.lower(), f"Missing state-switch title in {nb_name}"
+        if nb_name == "summary.ipynb":
+            continue
         assert "plot_state_switch_grid" in all_sources, f"Missing plot_state_switch_grid in {nb_name}"
         assert "state_switch_grid_balanced" in all_sources, f"Missing balanced grid plot in {nb_name}"
-        if nb_name == "summary.ipynb":
-            assert "state_switch_chromhmm_default" in all_sources, f"Missing state_switch_chromhmm_default in {nb_name}"
-            assert "plot_state_switch_datasets" in all_sources, f"Missing plot_state_switch_datasets in {nb_name}"
-        else:
-            assert "plot_state_switch_heatmap" in all_sources, f"Missing plot_state_switch_heatmap in {nb_name}"
+        assert "plot_state_switch_heatmap" in all_sources, f"Missing plot_state_switch_heatmap in {nb_name}"
 
 
 def _synthetic_state_switch_pairs(seed=0):

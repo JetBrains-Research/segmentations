@@ -426,7 +426,7 @@ def test_plot_replicates_vs_cross_sample_dumbbell(tmp_path):
     assert os.path.exists(outpath_alias)
 
 
-def test_plot_replicates_vs_cross_sample_crosshair(tmp_path):
+def test_replicates_vs_cross_sample_spread():
     import numpy as np
     import pandas as pd
     rows = []
@@ -449,14 +449,6 @@ def test_plot_replicates_vs_cross_sample_crosshair(tmp_path):
     assert np.isclose(r["Replicates_lo"], np.quantile(np.linspace(0.5, 0.8, 3), 0.025))
     assert np.isclose(r["Cross_hi"], np.quantile(np.linspace(0.1, 0.5, 20), 0.975))
     assert r["Replicates_lo"] < r["Replicates"] < r["Replicates_hi"]
-
-    outpath = str(tmp_path / "agreement_replicates_vs_cross_sample_kappa_crosshair.pdf")
-    fig, axes, _ = summary_plots.plot_replicates_vs_cross_sample_crosshair(
-        df_comparisons, metric="Kappa", path=outpath)
-    assert os.path.exists(outpath)
-    # Two dataset panels and the legend column
-    assert len(axes) == 3
-    assert [ax.get_title() for ax in axes[:2]] == ["ENCODE", "SAGAconf"]
 
 
 def test_plot_replicates_vs_cross_sample_dumbbell_var(tmp_path):

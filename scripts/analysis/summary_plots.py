@@ -1886,7 +1886,8 @@ def _state_switch_panels_layout(fig, sm, left, xlabel="Destination state family"
     plt.subplots_adjust(top=1 - 0.4 / fig_h, bottom=1.3 / fig_h, left=left / fig_w,
                         right=1 - 0.05 / fig_w, hspace=0.2, wspace=0.08)
     centre = (left / fig_w + 1 - 0.05 / fig_w) / 2
-    fig.text(centre, 0.45 / fig_h, xlabel, ha="center", va="bottom", fontsize=AXIS_FONTSIZE)
+    fig.text(centre, 0.45 / fig_h, xlabel, ha="center", va="bottom",
+             fontsize=AXIS_FONTSIZE)
     cbar_ax = fig.add_axes([centre - 1.2 / fig_w, 0.27 / fig_h, 2.4 / fig_w, 0.08 / fig_h])
     cbar = fig.colorbar(sm, cax=cbar_ax, orientation="horizontal")
     cbar.set_label(STATE_SWITCH_CBAR_LABEL, fontsize=AXIS_FONTSIZE)
@@ -2017,93 +2018,6 @@ def plot_state_switch_grid(enrichment_by_config, path=None,
     _state_switch_panels_layout(fig, sm, left=1.3)
     if title:
         fig.suptitle(title, y=1 - 0.03 / fig.get_figheight(), va="top", **TITLE_STYLE)
-
-    if path:
-        save_fig(fig, path, tight=False, bar_width=False)
-
-    return fig, axes
-
-
-def plot_state_switch_datasets(enrichments_by_dataset, method_label="ChromHMM default",
-                               path=None, title=None,
-                               vmin=-1.0, vmax=1.0, cmap="RdBu_r", annot=True, fmt=".2f",
-                               figsize=None, panel_size=1.9):
-    """Plot state-switch enrichment heatmaps for a specific method across datasets side by side.
-
-    One row of *panel_size* inch square panels, not capped at FULL_WIDTH: at
-    the page width the annotated values of the panels run into each other.
-
-    Parameters
-    ----------
-    enrichments_by_dataset : dict
-        Mapping from dataset name/label (e.g. 'ENCODE', 'SAGAconf', '1000 epigenomes', 'Aggregated') -> pd.DataFrame.
-    method_label : str
-        Method display name for the title.
-    path : str, optional
-        File path to save the figure.
-    title : str, optional
-        Super-title for the figure.
-    vmin, vmax : float
-        Color scale limits.
-    cmap : str
-        Colormap name.
-    annot : bool
-        Whether to annotate cells with values.
-    fmt : str
-        Annotation formatting string.
-    figsize : tuple, optional
-        Figure size in inches, overrides *panel_size*.
-    """
-    n_datasets = len(enrichments_by_dataset)
-    if figsize is None:
-        # The row labels and the colorbar under the panels, as laid out by
-        # _state_switch_panels_layout(), plus the gaps between the panels
-        figsize = (1.23 + panel_size * (n_datasets + 0.08 * (n_datasets - 1)),
-                   panel_size + 1.7)
-
-    fig, axes = plt.subplots(1, n_datasets, figsize=figsize, sharey=True)
-    if n_datasets == 1:
-        axes = [axes]
-
-    norm = matplotlib.colors.Normalize(vmin=vmin, vmax=vmax)
-    sm = matplotlib.cm.ScalarMappable(norm=norm, cmap=cmap)
-
-    for i, (ds_name, df) in enumerate(enrichments_by_dataset.items()):
-        ax = axes[i]
-        if df is not None and hasattr(df, "shape") and df.shape[0] > 0:
-            sns.heatmap(
-                df,
-                vmin=vmin,
-                vmax=vmax,
-                center=0,
-                cmap=cmap,
-                annot=annot,
-                fmt=fmt,
-                annot_kws={"fontsize": STATE_SWITCH_GRID_ANNOT_FONTSIZE},
-                cbar=False,
-                linewidths=0.5,
-                linecolor="#ececec",
-                ax=ax
-            )
-        else:
-            ax.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax.transAxes)
-
-        ax.set_title(ds_name, fontsize=AXIS_FONTSIZE, fontweight="bold", pad=3)
-        # One destination label under all the panels, by the colorbar
-        ax.set_xlabel("")
-        ax.set_xticklabels(ax.get_xticklabels(), rotation=45, ha="right", fontsize=TICK_FONTSIZE)
-
-        if i == 0:
-            ax.set_ylabel("Source state family", fontsize=AXIS_FONTSIZE)
-        else:
-            ax.set_ylabel("")
-
-        ax.tick_params(axis="y", labelsize=TICK_FONTSIZE)
-
-    _state_switch_panels_layout(fig, sm, left=1.18)
-    if title is None:
-        title = f"{method_label} chromatin state-switch enrichment across datasets"
-    fig.suptitle(title, y=1 - 0.03 / fig.get_figheight(), va="top", **TITLE_STYLE)
 
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
@@ -2338,8 +2252,7 @@ def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", pa
     """plot_replicates_vs_cross_sample_dumbbell() without the connecting stems:
     for each method and dataset the replicate (filled) and cross-sample (open)
     mean agreement sit side by side, each with an error bar over the central
-    `level` share of its per-pair values (replicates_vs_cross_sample_spread(),
-    the spread shown by plot_replicates_vs_cross_sample_crosshair()).
+    `level` share of its per-pair values (replicates_vs_cross_sample_spread()).
     Returns (fig, ax, spread).
     """
     dataset_symbols = _agreement_dataset_symbols(dataset_symbols)
@@ -2407,121 +2320,6 @@ def plot_replicates_vs_cross_sample_dumbbell_var(comparisons, metric="Kappa", pa
     if path:
         save_fig(fig, path, tight=False, bar_width=False)
     return fig, ax, spread
-
-def plot_replicates_vs_cross_sample_crosshair(comparisons, metric="Kappa", path=None,
-                                              methods=None, title=None, datasets=None,
-                                              level=AGREEMENT_SPREAD_LEVEL, note=None,
-                                              panel_size=1.6):
-    """Replicate (within-condition) vs cross-sample (between-condition)
-    agreement with crosshair spreads, in the layout of
-    plot_state_retention_scatter().
-
-    One panel per dataset on shared axes, the legend on the right; every
-    method is a point at the mean (replicate, cross-sample) agreement, the
-    crosshair spans the central `level` share of the per-pair values on each
-    axis (the spread of the agreement, not an interval of its mean). On the
-    diagonal samples of different conditions agree as well as replicates.
-    """
-    if methods is None:
-        methods = STATE_RETENTION_METHODS
-    if datasets is None:
-        datasets = {"encode": "ENCODE", "sagaconf": "SAGAconf", "epi1000": "1000 epigenomes"}
-    spread = replicates_vs_cross_sample_spread(comparisons, metric=metric,
-                                               methods=methods, level=level)
-    datasets = {ds: name for ds, name in datasets.items() if (spread["Dataset"] == ds).any()}
-    if not datasets:
-        print(f"  no replicate / cross-sample data for metric {metric}")
-        return None, None, spread
-    methods = [m for m in methods if (spread["Method"] == m).any()]
-
-    is_kappa = str(metric).lower() == "kappa"
-    metric_display_name = r"Cohen's $\kappa$" if is_kappa else str(metric)
-
-    # Shared square limits over every point and crosshair
-    vals = spread[[f"{c}{s}" for c in ("Replicates", "Cross")
-                   for s in ("", "_lo", "_hi")]].to_numpy(dtype=float).ravel()
-    vals = vals[np.isfinite(vals)]
-    if len(vals):
-        lo, hi = vals.min(), vals.max()
-        pad = max(0.04 * (hi - lo), 0.01)
-        lo, hi = max(lo - pad, -1.0 if lo < 0 else 0.0), min(hi + pad, 1.0)
-    else:
-        lo, hi = 0.0, 1.0
-
-    # The legend column is wide enough for the longest model name; the
-    # footer under the panels is added by _footer_layout().
-    legend_width = 1.25
-    n_panels = len(datasets)
-    fig, axes = plt.subplots(
-        1, n_panels + 1,
-        figsize=(fig_width(0.95 * panel_size * (n_panels + legend_width) + 0.3),
-                 panel_size + 0.45),
-        gridspec_kw={"width_ratios": [1] * n_panels + [legend_width]})
-    axes = np.atleast_1d(axes).ravel()
-
-    for ax, (ds, ds_name) in zip(axes, datasets.items()):
-        df_ds = spread[spread["Dataset"] == ds].set_index("Method")
-        for m in methods:
-            if m not in df_ds.index:
-                continue
-            r = df_ds.loc[m]
-            x, y = r["Replicates"], r["Cross"]
-            if not (np.isfinite(x) and np.isfinite(y)):
-                continue
-            xerr = [[max(x - r["Replicates_lo"], 0)], [max(r["Replicates_hi"] - x, 0)]]
-            yerr = [[max(y - r["Cross_lo"], 0)], [max(r["Cross_hi"] - y, 0)]]
-            c = method_color(m)
-            marker, face = _state_retention_marker(m)
-            ax.errorbar(x, y, xerr=xerr, yerr=yerr, fmt="none", ecolor=c,
-                        elinewidth=0.7, capsize=0, alpha=0.9, zorder=3)
-            ax.scatter(x, y, marker=marker, s=12, facecolor=face, edgecolor=c,
-                       linewidth=0.8, zorder=4)
-        ax.plot([lo, hi], [lo, hi], color="#999999", linestyle="--", linewidth=0.6, zorder=1)
-        ax.set_xlim(lo, hi)
-        ax.set_ylim(lo, hi)
-        ax.set_aspect("equal", adjustable="box")
-        ax.set_title(ds_name, fontsize=AXIS_FONTSIZE, fontweight="bold")
-        ax.grid(True, linestyle="--", alpha=0.3)
-        ax.tick_params(axis="both", labelsize=TICK_FONTSIZE)
-        ax.xaxis.set_major_locator(plt.MaxNLocator(4))
-        ax.yaxis.set_major_locator(plt.MaxNLocator(4))
-    for ax in axes[1:n_panels]:
-        ax.tick_params(axis="y", labelleft=False)
-
-    axes[0].set_ylabel(f"Cross-sample {metric_display_name}\n(between-condition)",
-                       fontsize=AXIS_FONTSIZE)
-
-    leg_ax = axes[n_panels]
-    leg_ax.axis("off")
-    handles = _state_retention_method_handles(methods) + [
-        mlines.Line2D([], [], color="#999999", linestyle="--", linewidth=0.6,
-                      label="Cross-sample = replicates")]
-    leg_ax.legend(handles=handles, title="Model", loc="center left", fontsize=LEGEND_FONTSIZE,
-                  title_fontsize=LEGEND_TITLE_FONTSIZE, frameon=True, edgecolor="#cccccc")
-
-    if note is None:
-        def span(col, ds):
-            n = spread.loc[spread["Dataset"] == ds, f"{col}_n"]
-            n = n[n > 0]
-            if n.empty:
-                return "0"
-            return f"{n.min()}" if n.min() == n.max() else f"{n.min()}-{n.max()}"
-        pct = f"{100 * level:g}%"
-        note = (f"Point = mean over the pairs; crosshair = central {pct} of the per-pair values "
-                f"({100 * (1 - level) / 2:g}-{100 * (1 + level) / 2:g} percentiles). "
-                "Pairs per model, replicates / cross-sample: "
-                # Non-breaking spaces keep a dataset's counts on one line of
-                # the wrapped footnote
-                + "; ".join(f"{name} {span('Replicates', ds)} / {span('Cross', ds)}"
-                            for ds, name in datasets.items()))
-    if title is None:
-        title = f"Replicate vs. cross-sample agreement ({metric_display_name})"
-    fig.suptitle(title, y=0.99, va="top", **TITLE_STYLE)
-    _footer_layout(fig, f"Replicate {metric_display_name} (within-condition)", note)
-
-    if path:
-        save_fig(fig, path, tight=False, bar_width=False)
-    return fig, axes, spread
 
 
 STATE_RETENTION_METHODS = [
