@@ -380,7 +380,7 @@ def test_stacked_bar_plot_xticklabels():
 
     ax = utils.stacked_bar_plot(df, xticklabels="group")
     labels = [t.get_text() for t in ax.get_xticklabels()]
-    assert labels == ["Homer KMeans", "MACS2 KMeans"]
+    assert labels == ["Homer K-means", "MACS2 K-means"]
 
 
 def test_annotation_sensitivity_precision():
@@ -614,8 +614,8 @@ def test_method_linestyle_and_normalization():
     assert utils.method_linestyle("joint_chromhmm") == "--"
     assert utils.method_linestyle("kmeans_homer") == "-"
     assert utils.method_linestyle("joint_kmeans_homer") == "--"
-    assert utils.method_linestyle("De-novo Homer KMeans") == "-"
-    assert utils.method_linestyle("De-novo Joint Homer KMeans") == "--"
+    assert utils.method_linestyle("De-novo Homer K-means") == "-"
+    assert utils.method_linestyle("De-novo Joint Homer K-means") == "--"
     assert utils.method_linestyle("15-state Default ChromHMM") == "-"
     assert utils.method_linestyle("15-state Joint ChromHMM") == "--"
 
@@ -643,8 +643,8 @@ def test_plot_methods_consistency(tmp_path):
     models = [
         ("15-state Default ChromHMM", counts_a, "chromhmm_default"),
         ("15-state Joint ChromHMM", counts_b, "joint_chromhmm"),
-        ("De-novo Homer KMeans", counts_a, "kmeans_homer"),
-        ("De-novo Joint Homer KMeans", counts_b, "joint_kmeans_homer"),
+        ("De-novo Homer K-means", counts_a, "kmeans_homer"),
+        ("De-novo Joint Homer K-means", counts_b, "joint_kmeans_homer"),
     ]
     outpath_list = str(tmp_path / "consistency_methods_list.pdf")
     analyze.plot_methods_consistency(models, "Method consistency", outpath_list)

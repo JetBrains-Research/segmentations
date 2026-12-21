@@ -2048,15 +2048,15 @@ def plot_distance_tss_agreement_grid(df_results, title="State agreement vs. Dist
     """Plot Layout 1: 4-Panel Grid by Method (Method-Centric View).
 
     Creates a 1x4 grid (or custom layout) where each panel represents one caller
-    (ChromHMM, Homer KMeans, MACS2 KMeans, OmniPeak KMeans) and compares Individual
+    (ChromHMM, Homer K-means, MACS2 K-means, OmniPeak K-means) and compares Individual
     vs Joint and Replicate vs Between-sample agreement curves as a function of
     distance to nearest TSS.
     """
     panels = [
         ("ChromHMM", utils.CHROMHMM_DEFAULT, utils.JOINT_CHROMHMM),
-        ("Homer KMeans", utils.KMEANS_HOMER, utils.JOINT_KMEANS_HOMER),
-        ("MACS2 KMeans", utils.KMEANS_MACS2, utils.JOINT_KMEANS_MACS2),
-        ("OmniPeak KMeans", utils.KMEANS_OMNI, utils.JOINT_KMEANS_OMNI)
+        ("Homer K-means", utils.KMEANS_HOMER, utils.JOINT_KMEANS_HOMER),
+        ("MACS2 K-means", utils.KMEANS_MACS2, utils.JOINT_KMEANS_MACS2),
+        ("OmniPeak K-means", utils.KMEANS_OMNI, utils.JOINT_KMEANS_OMNI)
     ]
 
     nrows, ncols = layout

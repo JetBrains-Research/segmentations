@@ -264,7 +264,7 @@ def test_plot_sweep_composition(tmp_path):
         nstates=15,
         methods_config=[
             ("chromhmm_default", "Default ChromHMM", [0.0001]),
-            ("kmeans_omni", "OmniPeak KMeans", [0.05]),
+            ("kmeans_omni", "OmniPeak K-means", [0.05]),
         ],
         outfile=multi_out,
     )

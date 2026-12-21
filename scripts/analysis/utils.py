@@ -352,21 +352,21 @@ DISPLAY_NAMES = {
     CHROMHMM_OMNI:         "OmniPeak ChromHMM",
     CHROMHMM_HOMER:        "Homer ChromHMM",
     CHROMHMM_MACS2:        "MACS2 ChromHMM",
-    KMEANS_OMNI:           "OmniPeak KMeans",
-    KMEANS_HOMER:          "Homer KMeans",
-    KMEANS_MACS2:          "MACS2 KMeans",
+    KMEANS_OMNI:           "OmniPeak K-means",
+    KMEANS_HOMER:          "Homer K-means",
+    KMEANS_MACS2:          "MACS2 K-means",
     JOINT_CHROMHMM:        "Joint ChromHMM",
-    JOINT_KMEANS_OMNI:     "Joint OmniPeak KMeans",
-    JOINT_KMEANS_HOMER:    "Joint Homer KMeans",
-    JOINT_KMEANS_MACS2:    "Joint MACS2 KMeans",
+    JOINT_KMEANS_OMNI:     "Joint OmniPeak K-means",
+    JOINT_KMEANS_HOMER:    "Joint Homer K-means",
+    JOINT_KMEANS_MACS2:    "Joint MACS2 K-means",
     f"{CHROMHMM_DEFAULT}_rep1": "Default ChromHMM (rep1)",
-    f"{KMEANS_OMNI}_rep1":      "OmniPeak KMeans (rep1)",
-    f"{KMEANS_HOMER}_rep1":     "Homer KMeans (rep1)",
-    f"{KMEANS_MACS2}_rep1":     "MACS2 KMeans (rep1)",
+    f"{KMEANS_OMNI}_rep1":      "OmniPeak K-means (rep1)",
+    f"{KMEANS_HOMER}_rep1":     "Homer K-means (rep1)",
+    f"{KMEANS_MACS2}_rep1":     "MACS2 K-means (rep1)",
     f"{CHROMHMM_DEFAULT}_rep2": "Default ChromHMM (rep2)",
-    f"{KMEANS_OMNI}_rep2":      "OmniPeak KMeans (rep2)",
-    f"{KMEANS_HOMER}_rep2":     "Homer KMeans (rep2)",
-    f"{KMEANS_MACS2}_rep2":     "MACS2 KMeans (rep2)",
+    f"{KMEANS_OMNI}_rep2":      "OmniPeak K-means (rep2)",
+    f"{KMEANS_HOMER}_rep2":     "Homer K-means (rep2)",
+    f"{KMEANS_MACS2}_rep2":     "MACS2 K-means (rep2)",
     "ref_15":                   "Ref 15",
     "joint_ref_15":             "Joint Ref 15",
 }
@@ -378,7 +378,7 @@ _KEY_BY_DISPLAY = {label: key for key, label in DISPLAY_NAMES.items()}
 
 def normalize_method(name):
     """Normalize a method name to its canonical key, or None when unknown."""
-    name = str(name).strip().lower().replace(" ", "_").replace("omnipeak", "omni").replace("-", "_")
+    name = str(name).strip().lower().replace(" ", "_").replace("omnipeak", "omni").replace("-", "_").replace("k_means", "kmeans")
     for prefix in ("de_novo_", "denovo_", "15_state_", "15state_", "epi_15_", "epi_denovo_", "epi_"):
         if name.startswith(prefix):
             name = name[len(prefix):]
