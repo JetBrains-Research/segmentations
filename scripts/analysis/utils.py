@@ -54,6 +54,24 @@ FIGURE_DPI = 300
 SCREEN_DPI = 150
 
 
+# Plots and computation caches of the notebooks live outside the Snakemake
+# working directories, one folder per dataset under OUT_ROOT, and the
+# cross-dataset summary of summary.ipynb in OUT_ROOT/summary.
+OUT_ROOT = os.path.expanduser("~/data/segmentations/out")
+OUT_FOLDERS = {"encode": "encode", "epi1000": "1000_epigenomes",
+               "sagaconf": "sagaconf", "summary": "summary"}
+
+
+def out_dir(dataset, *parts, create=True):
+    """OUT_ROOT/<folder of *dataset*>/<*parts*>: where the notebooks of
+    *dataset* (a key of OUT_FOLDERS) write plots and caches. Created when
+    missing, unless *create* is False - for a reader such as summary.ipynb."""
+    path = os.path.join(OUT_ROOT, OUT_FOLDERS[dataset], *parts)
+    if create:
+        os.makedirs(path, exist_ok=True)
+    return path
+
+
 def fig_width(inches):
     """*inches*, capped at FULL_WIDTH: the width of a figure sized from its
     content, which must still fit the page at print size."""
