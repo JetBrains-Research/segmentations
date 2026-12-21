@@ -580,48 +580,6 @@ def compute_state_consistency(segs_list, bin_size=200, window=0, show_progress=F
             for i, state in enumerate(state_names)}
 
 
-def plot_state_consistency(state_depth_counts, title, out_path, colors=None):
-    """Cumulative plot: % of state coverage supported by <= N segmentations."""
-    if not state_depth_counts:
-        return
-
-    M = max(max(d.keys()) for d in state_depth_counts.values())
-    states = sorted(state_depth_counts.keys(), key=_natural_sort_key)
-
-    fig = plt.figure(figsize=(4.2, 2.6))
-    for state in states:
-        depths = state_depth_counts[state]
-        total_bins = depths[M]
-        if total_bins == 0:
-            continue
-
-        x = np.arange(1, M + 1)
-        y = [depths[n] / total_bins * 100 for n in x]
-
-        color = colors.get(state) if colors else None
-        if isinstance(color, str) and "," in color:
-            color = rgb_str_to_hex(color)
-
-        # White or quiescent states would be invisible
-        if isinstance(color, str):
-            c_upper = color.upper()
-            if c_upper in ["#FFFFFF", "#FFF", "WHITE"] or "QUIES" in state.upper():
-                color = "black"
-
-        plt.plot(x, y, label=state, marker='.', markersize=1.5, color=color, alpha=0.8)
-
-    plt.title(f"State consistency ({title})", **TITLE_STYLE)
-    plt.xlabel("Supported by <= N segmentations", fontsize=AXIS_FONTSIZE)
-    plt.ylabel("% of state coverage", fontsize=AXIS_FONTSIZE)
-    plt.xticks(fontsize=TICK_FONTSIZE)
-    plt.yticks(fontsize=TICK_FONTSIZE)
-    # Packed lines: a legend of all the states then stays about as tall as the axes
-    plt.legend(bbox_to_anchor=(1.01, 1), loc='upper left', fontsize=LEGEND_FONTSIZE,
-               labelspacing=0.3)
-    plt.grid(True, alpha=0.3)
-    save_fig(fig, out_path)
-
-
 def compute_genome_size(state_depth_counts):
     """Estimate physical genome size G (in bins) across M segmentations.
 
