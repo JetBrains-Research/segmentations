@@ -181,25 +181,6 @@ done
 bash process_sagaconf.sh
 ```
 
-### Biological fidelity datasets
-
-Independent RNA-seq and open chromatin data to define condition-specific genomic features
-(`scripts/analysis/fidelity_data.py`), written to `{dir}/fidelity/` as `samples.tsv`, `genes.tsv`
-(protein-coding), `expression.tsv`, `peaks/{sample}.narrowPeak.gz` and `dataset.yaml`:
-
-* ENCODE: RNA-seq TPM + ATAC-seq peaks (hg38) of the `config_encode.yaml` datasets that have both.
-  Datasets with `atac_low_frip: true` (spleen, tibial nerve) are skipped unless `--include-low-frip` is given.
-* 1000 epigenomes: Roadmap RNA-seq RPKM + DNase-seq MACS2 peaks (hg19) of the `names.txt` epigenomes
-  that have both, with the condition taken from `epi1000_replicates.yaml`.
-
-```bash
-REPO=~/work/omni-chromhmm
-python $REPO/scripts/analysis/fidelity_data.py encode --config $REPO/config_encode.yaml \
-  --encode-dir ~/data/2026_segmentations/encode
-python $REPO/scripts/analysis/fidelity_data.py epi1000 --replicates $REPO/epi1000_replicates.yaml \
-  --epi-dir ~/data/2026_segmentations/epi1000
-```
-
 ## Analysis
 
 1. Launch `analysis_encode.ipynb` for ENCODE analysis, cross-segmentation comparison and inter-dataset summary plots.
