@@ -190,8 +190,10 @@ bash process_sagaconf.sh
 3. Launch `analysis_sagaconf.ipynb` for analysis of the SAGAconf dataset.
 4. Launch `match.ipynb` to analyze matching strategies and their qualities.
 5. Launch `parameters.ipynb` to analyze the variation of ChromHMM results by different parameters.
-6. Launch `states.ipynb` to analyze the optimal number of states by using TME, Silhouette and Elbow methods. 
-7. Launch `summary.ipynb` last. It recomputes nothing: it reads the metrics from other notebooks, 
+6. Launch `functional.ipynb` for the functional ROC analysis over the chr1 significance threshold sweep
+   (run the ENCODE Chromosome 1 functional ROC sweep and `functional.sh` first).
+7. Launch `states.ipynb` to analyze the optimal number of states by using TME, Silhouette and Elbow methods. 
+8. Launch `summary.ipynb` last. It recomputes nothing: it reads the metrics from other notebooks, 
    ranks the eight methods on each comparison and writes the summary ranking and the score profiles.
 
 The notebooks write their plots and computation caches outside the Snakemake working directories,
