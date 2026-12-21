@@ -195,11 +195,11 @@ bash process_sagaconf.sh
    ranks the eight methods on each comparison and writes the summary ranking and the score profiles.
 
 The notebooks write their plots and computation caches outside the Snakemake working directories,
-under `~/data/segmentations/out` (`utils.OUT_ROOT`, see `utils.out_dir()`):
+under `~/data/2026_segmentations/out` (`utils.OUT_ROOT`, see `utils.out_dir()`):
 
 * `encode/` -- `analysis_encode.ipynb`, `chromhmm_bins_vs_peaks.ipynb`, `functional.ipynb`,
   `match.ipynb`, `parameters.ipynb` and `states.ipynb`, each of the last five in its own subfolder.
-* `1000_epigenomes/` -- `analysis_epi1000.ipynb`, and `switches.ipynb` in `switches/`.
+* `epi1000/` -- `analysis_epi1000.ipynb`, and `switches.ipynb` in `switches/`.
 * `sagaconf/` -- `analysis_sagaconf.ipynb`.
 * `summary/` -- `summary.ipynb`, the cross-dataset summary plots and tables.
 

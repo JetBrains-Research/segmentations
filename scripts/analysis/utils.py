@@ -57,16 +57,17 @@ SCREEN_DPI = 150
 # Plots and computation caches of the notebooks live outside the Snakemake
 # working directories, one folder per dataset under OUT_ROOT, and the
 # cross-dataset summary of summary.ipynb in OUT_ROOT/summary.
-OUT_ROOT = os.path.expanduser("~/data/segmentations/out")
-OUT_FOLDERS = {"encode": "encode", "epi1000": "1000_epigenomes",
-               "sagaconf": "sagaconf", "summary": "summary"}
+OUT_ROOT = os.path.expanduser("~/data/2026_segmentations/out")
+OUT_FOLDERS = ("encode", "epi1000", "sagaconf", "summary")
 
 
 def out_dir(dataset, *parts, create=True):
-    """OUT_ROOT/<folder of *dataset*>/<*parts*>: where the notebooks of
-    *dataset* (a key of OUT_FOLDERS) write plots and caches. Created when
-    missing, unless *create* is False - for a reader such as summary.ipynb."""
-    path = os.path.join(OUT_ROOT, OUT_FOLDERS[dataset], *parts)
+    """OUT_ROOT/<*dataset*>/<*parts*>: where the notebooks of *dataset* (one
+    of OUT_FOLDERS) write plots and caches. Created when missing, unless
+    *create* is False - for a reader such as summary.ipynb."""
+    if dataset not in OUT_FOLDERS:
+        raise KeyError(f"Unknown output folder {dataset!r}, expected one of {OUT_FOLDERS}")
+    path = os.path.join(OUT_ROOT, dataset, *parts)
     if create:
         os.makedirs(path, exist_ok=True)
     return path
