@@ -809,6 +809,9 @@ POINT_STYLE = dict(color="#333333", alpha=0.75, linewidth=0.3, edgecolor="white"
                    zorder=5)
 POINT_SIZE = 6    # matplotlib scatter marker area, pt^2
 STRIP_SIZE = 1.5  # seaborn stripplot marker diameter, pt
+# Points drawn per bar at most: a bar of a thousand sampled pairs drawn point
+# by point is a solid smear that hides the bar and its error bar.
+STRIP_MAX_POINTS = 50
 _STYLE_KEYS = ("color", "alpha", "linewidth", "edgecolor", "zorder")
 
 
@@ -821,20 +824,6 @@ def _point_style(size, small, kwargs):
         if key in kwargs:
             style[key] = kwargs.pop(key)
     return style
-
-
-def scatter_points(ax, xpos, values, jitter=0.08, size=POINT_SIZE, **kwargs):
-    """Scatter observations on top of a matplotlib bar centred at *xpos*.
-
-    Jitter is seeded by *xpos*, so re-running reproduces the same figure.
-    """
-    vals = np.asarray(np.ravel(values), dtype=float)
-    vals = vals[~np.isnan(vals)]
-    if len(vals) == 0:
-        return
-    rng = np.random.default_rng(int(round(abs(xpos) * 1000)))
-    offs = rng.uniform(-jitter, jitter, len(vals)) if len(vals) > 1 else np.zeros(1)
-    ax.scatter(xpos + offs, vals, s=size, **_point_style(size, 8, kwargs), **kwargs)
 
 
 def bar_label_y(ax, *values):
@@ -861,8 +850,15 @@ def strip_points(ax, jitter=0.15, size=STRIP_SIZE, dodge=True, **kwargs):
             levels = pd.unique(data[hue] if data is not None else hue)
         color = style.pop("color")
         kwargs["palette"] = {lvl: color for lvl in levels}
-    sns.stripplot(ax=ax, dodge=dodge, jitter=jitter, size=size, legend=False,
-                  **style, **kwargs)
+    # seaborn jitters off the global numpy generator: seeded here, and restored
+    # after, so re-running reproduces the same figure.
+    state = np.random.get_state()
+    np.random.seed(0)
+    try:
+        sns.stripplot(ax=ax, dodge=dodge, jitter=jitter, size=size, legend=False,
+                      **style, **kwargs)
+    finally:
+        np.random.set_state(state)
 
 
 JOINT_HATCH = "//"
@@ -962,15 +958,26 @@ def group_xticks(ax, order, labels=None, key=None, rotation=45, fontsize=None,
                        fontsize=fontsize)
 
 
+def strip_sample(data, keys, max_points, seed=0):
+    """At most *max_points* rows of *data* per combination of the *keys* columns.
+
+    A reproducible random sample, so re-running draws the same figure; a group
+    of no more rows than that is kept whole.
+    """
+    if max_points is None or data.empty:
+        return data
+    shuffled = data.sample(frac=1, random_state=seed)
+    return shuffled.groupby(keys, observed=True, sort=False).head(max_points).sort_index()
+
+
 def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
-          bar_kwargs, point_data=None, joint=None):
+          bar_kwargs, max_points=STRIP_MAX_POINTS, joint=None):
     """One sns.barplot in the shared style, with its points and hatching.
 
     Bars are dodged when *hue* names a second variable; without it the colour
-    follows *x*, which seaborn wants spelled as an undodged hue. *point_data*
-    replaces *data* for the points alone, for a bar of so many observations
-    that drawing all of them would bury it - the bar stays the mean over every
-    row of *data*.
+    follows *x*, which seaborn wants spelled as an undodged hue. The points are
+    a sample of at most *max_points* observations per bar, strip_sample() - the
+    bar stays the mean over every row of *data*.
     """
     dodge = hue is not None and hue != x
     plot_hue = hue if hue is not None else (x if palette is not None else None)
@@ -980,7 +987,9 @@ def _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
                 hue_order=plot_order, palette=palette if plot_hue else None,
                 color=color, dodge=dodge, legend=dodge, ax=ax, **style)
     if points is not False:
-        strip_points(ax, data=data if point_data is None else point_data, x=x, y=y,
+        keys = [x, hue] if dodge else [x]
+        strip_points(ax, data=strip_sample(data.dropna(subset=[y]), keys, max_points),
+                     x=x, y=y,
                      **({"hue": hue, "hue_order": hue_order} if dodge else {}),
                      order=order, dodge=dodge, **(points or {"size": STRIP_SIZE}))
     if hatch == "joint":
@@ -1129,7 +1138,7 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
              ylabel=None, xticklabels=None, rotation=45, tick_fontsize=TICK_FONTSIZE,
              ylim=None, log=False, labels=None, label_fontsize=LABEL_FONTSIZE, hatch="joint",
              legend=False, legend_title="Method", legend_kwargs=None, points=None,
-             point_data=None, gaps=True, group_width=None, joint=None, width_scale=1.0,
+             max_points=STRIP_MAX_POINTS, gaps=True, group_width=None, joint=None, width_scale=1.0,
              path=None,
              **bar_kwargs):
     """Bar chart of *y* per *x* level, mean +- SE with the observations on top.
@@ -1144,9 +1153,9 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     on a level that picks the hatched bars, is_joint() by default - and
     *points* overrides the
     strip_points() keywords - False for no points, a chart of one precomputed
-    value per bar. *point_data* draws the points off a frame of its
-    own - a subsample of *data*, where a bar holds too many observations to
-    show all of them; the bars stay the mean over *data*. *gaps* False centres
+    value per bar. *max_points* caps the points of a bar, a reproducible
+    sample of its observations, None for all of them; the bars stay the mean
+    over *data*. *gaps* False centres
     the dodged bars of an x level missing some hue levels, close_gaps().
     *group_width* spreads the dodged bars of an x level over that share of a
     tick instead of seaborn's 0.8, widen_groups(), narrowing the gaps between
@@ -1166,7 +1175,7 @@ def bar_plot(data, x, y, order=None, hue=None, hue_order=None, palette=None,
     widen_bars(ax, width_scale, scale=width_scale)
 
     _bars(ax, data, x, y, order, hue, hue_order, palette, color, hatch, points,
-          bar_kwargs, point_data=point_data, joint=joint)
+          bar_kwargs, max_points=max_points, joint=joint)
     if not gaps and hue is not None and hue != x:
         close_gaps(ax, len(hue_order or pd.unique(data[hue])))
     if group_width is not None and hue is not None and hue != x:
